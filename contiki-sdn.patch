@@ -1,0 +1,88 @@
+diff --git a/os/net/routing/rpl-lite/rpl-neighbor.c b/os/net/routing/rpl-lite/rpl-neighbor.c
+index a519f68bc..d4a9a346e 100644
+--- a/os/net/routing/rpl-lite/rpl-neighbor.c
++++ b/os/net/routing/rpl-lite/rpl-neighbor.c
+@@ -372,6 +372,59 @@ best_parent(int fresh_only)
+ 
+   return best;
+ }
++
++/*---------------------------------------------------------------------------*/
++/* SDN: kalıcı (hold-time'lı) ebeveyn sabitleme */
++static rpl_nbr_t *sdn_pinned = NULL;
++static clock_time_t sdn_pin_until = 0;
++
++static int
++sdn_pin_active(void)
++{
++  rpl_nbr_t *n;
++  if(sdn_pinned == NULL || (int32_t)(clock_time() - sdn_pin_until) >= 0) {
++    return 0;
++  }
++  for(n = nbr_table_head(rpl_neighbors); n != NULL;
++      n = nbr_table_next(rpl_neighbors, n)) {
++    if(n == sdn_pinned) {           /* hâlâ tabloda mı? */
++      return rpl_neighbor_is_acceptable_parent(n);
++    }
++  }
++  return 0;
++}
++
++/* dönüş: 0 = uygulandı, 1 = zaten bu ebeveyn, -1 = komşu yok,
++ * -2 = uygun/döngüsüz değil, -3 = rank değişimi Trickle reset eşiğini aşar */
++int
++rpl_sdn_pin_parent(uint8_t id, uint16_t hold_s)
++{
++  rpl_nbr_t *n;
++  for(n = nbr_table_head(rpl_neighbors); n != NULL;
++      n = nbr_table_next(rpl_neighbors, n)) {
++    const uip_ipaddr_t *a = rpl_neighbor_get_ipaddr(n);
++    int32_t dr;
++    if(a == NULL || a->u8[15] != id) {
++      continue;
++    }
++    if(n == curr_instance.dag.preferred_parent) {
++      return 1;
++    }
++    if(!rpl_neighbor_is_acceptable_parent(n) || !rpl_neighbor_is_parent(n)) {
++      return -2;
++    }
++    dr = (int32_t)rpl_neighbor_rank_via_nbr(n) - (int32_t)curr_instance.dag.rank;
++    if(dr > RPL_SIGNIFICANT_CHANGE_THRESHOLD || -dr > RPL_SIGNIFICANT_CHANGE_THRESHOLD) {
++      return -3;
++    }
++    sdn_pinned = n;
++    sdn_pin_until = clock_time() + (clock_time_t)hold_s * CLOCK_SECOND;
++    rpl_timers_schedule_state_update();   /* -> select_best -> tek DAO */
++    return 0;
++  }
++  return -1;
++}
++
+ /*---------------------------------------------------------------------------*/
+ rpl_nbr_t *
+ rpl_neighbor_select_best(void)
+@@ -382,6 +435,11 @@ rpl_neighbor_select_best(void)
+     return NULL; /* The root has no parent */
+   }
+ 
++  if(sdn_pin_active()) {
++    return sdn_pinned;        /* hold-time boyunca sabit */
++  }
++  sdn_pinned = NULL;          /* süre doldu / ebeveyn kayboldu: normal RPL */
++
+   /* Look for best parent (regardless of freshness) */
+   best = best_parent(0);
+ 
+diff --git a/os/net/routing/rpl-lite/rpl-neighbor.h b/os/net/routing/rpl-lite/rpl-neighbor.h
+index 43ed64128..d70bd501b 100644
+--- a/os/net/routing/rpl-lite/rpl-neighbor.h
++++ b/os/net/routing/rpl-lite/rpl-neighbor.h
+@@ -194,6 +194,7 @@ rpl_nbr_t *rpl_neighbor_select_best(void);
+ * byte. A value >= buflen if the buffer was too small.
+ */
+ int rpl_neighbor_snprint(char *buf, int buflen, rpl_nbr_t *nbr);
++int rpl_sdn_pin_parent(uint8_t id, uint16_t hold_s);
+ 
+ typedef rpl_nbr_t rpl_parent_t;
+ #define rpl_parent_get_from_ipaddr(addr) rpl_neighbor_get_from_ipaddr(addr)

@@ -1,0 +1,42 @@
+# --- Assistant / local tooling ---
+CLAUDE.md
+.claude/
+
+# --- Environments, third-party code, build outputs ---
+.venv/
+third_party/
+build/
+contiki-ng/
+contiki/
+__pycache__/
+*.pyc
+
+# --- Simulation logs and run outputs (hundreds of MB) ---
+logs/
+logs_*/
+results/arsiv/
+*.log
+*.pcap
+*.out
+
+# --- LaTeX intermediates ---
+*.aux
+*.toc
+*.lof
+*.lot
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# --- Archives, backups, stock upstream copies ---
+*.zip
+*.bak
+*.bak_*
+*.orig
+
+# --- Unpublished conference paper draft (kept local) ---
+v2/paper_siu2027/
+bare_conf.tex
+
+# --- OS noise ---
+.DS_Store

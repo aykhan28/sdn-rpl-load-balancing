@@ -1,0 +1,65 @@
+#ifndef SDN_TELEMETRY_H_
+#define SDN_TELEMETRY_H_
+
+#include <stdint.h>
+#include <string.h>
+
+/* Varsayilanlar (project-conf.h ile gecersiz kilinir) */
+#ifndef SDN_GROUP_A_MASK
+#define SDN_GROUP_A_MASK 0x3F8UL
+#endif
+#ifndef SDN_FAST_INTERVAL
+#define SDN_FAST_INTERVAL (10 * CLOCK_SECOND)
+#endif
+#ifndef SDN_SLOW_INTERVAL
+#define SDN_SLOW_INTERVAL (30 * CLOCK_SECOND)
+#endif
+#ifndef SDN_FLIP_AT_S
+#define SDN_FLIP_AT_S 600
+#endif
+#ifndef SDN_STAT_PERIOD
+#define SDN_STAT_PERIOD (30 * CLOCK_SECOND)
+#endif
+#ifndef SDN_RSTAT_PERIOD
+#define SDN_RSTAT_PERIOD (10 * CLOCK_SECOND)
+#endif
+
+/* Komutlar (root -> dugum), 5 bayt: [tip][arg][arg2_lo][arg2_hi][nonce]
+ * PIN : arg = yeni ebeveyn ID, arg2 = hold (sn)
+ * LOAD: arg = yuk modu (0 normal, 1 tersine) */
+#define SDN_CMD_PIN 0xA5
+#define SDN_CMD_LOAD 0xA6
+#define SDN_CMD_LEN 5
+#define SDN_REASSIGN_CMD SDN_CMD_PIN
+
+/* Veri paketi (dugum -> root), 20 bayt */
+#define SDN_PAYLOAD_LEN 20
+#define SDN_O_SEQ 0       /* 4 bayt: sira numarasi */
+#define SDN_O_TSEND 4     /* 4 bayt: gonderim zamani (clock_time tick) */
+#define SDN_O_Q 8         /* kuyruk doluluk (kullanimdaki queuebuf) */
+#define SDN_O_FWD 9       /* son pencerede forward edilen paket / 2 sn */
+#define SDN_O_DAG 10      /* mevcut DAG kok ID */
+#define SDN_O_PAR 11      /* tercih edilen ebeveyn ID */
+#define SDN_O_ETX 12      /* ebeveyn ETX x16 (255 = yok) */
+#define SDN_O_ALT_OTH 13  /* diger DAG'daki en iyi alternatif ebeveyn ID (0 = yok) */
+#define SDN_O_ETX_OTH 14
+#define SDN_O_ALT_SAME 15 /* ayni DAG'daki en iyi alternatif ebeveyn ID */
+#define SDN_O_ETX_SAME 16
+#define SDN_O_MODE 17     /* yuk modu */
+#define SDN_O_QDROP 18    /* 2 bayt: kuyruk tasmasi nedeniyle dusen paket sayaci */
+
+static inline void
+sdn_put32(uint8_t *p, uint32_t v)
+{
+  memcpy(p, &v, 4);
+}
+
+static inline uint32_t
+sdn_get32(const uint8_t *p)
+{
+  uint32_t v;
+  memcpy(&v, p, 4);
+  return v;
+}
+
+#endif /* SDN_TELEMETRY_H_ */

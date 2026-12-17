@@ -1,0 +1,254 @@
+diff --git a/os/net/mac/csma/csma-output.c b/os/net/mac/csma/csma-output.c
+index 830379a3b..36443747b 100644
+--- a/os/net/mac/csma/csma-output.c
++++ b/os/net/mac/csma/csma-output.c
+@@ -57,6 +57,9 @@
+ /* Log configuration */
+ #include "sys/log.h"
+ #define LOG_MODULE "CSMA"
++
++/* SDN: kuyruk tasmasi nedeniyle dusen paket sayaci */
++uint16_t sdn_csma_drops = 0;
+ #define LOG_LEVEL LOG_LEVEL_MAC
+ 
+ /* Constants of the IEEE 802.15.4 standard */
+@@ -521,6 +524,7 @@ csma_output_packet(mac_callback_t sent, void *ptr)
+   } else {
+     LOG_WARN("could not allocate neighbor, dropping packet\n");
+   }
++  sdn_csma_drops++;
+   mac_call_sent_callback(sent, ptr, MAC_TX_QUEUE_FULL, 1);
+ }
+ /*---------------------------------------------------------------------------*/
+diff --git a/os/net/routing/rpl-classic/rpl-dag.c b/os/net/routing/rpl-classic/rpl-dag.c
+index 471bed20a..91e71739d 100644
+--- a/os/net/routing/rpl-classic/rpl-dag.c
++++ b/os/net/routing/rpl-classic/rpl-dag.c
+@@ -236,6 +236,26 @@ rpl_parent_is_reachable(rpl_parent_t *p)
+          p->dag->instance->of->parent_has_usable_link(p);
+ }
+ /*---------------------------------------------------------------------------*/
++/*---------------------------------------------------------------------------*/
++/* SDN: DAG'lar arasi ebeveyn sabitleme (hold-time'li) */
++static rpl_parent_t *sdn_pinned = NULL;
++static clock_time_t sdn_pin_until = 0;
++
++static int
++sdn_pin_active(void)
++{
++  rpl_parent_t *p;
++  if(sdn_pinned == NULL || (int32_t)(clock_time() - sdn_pin_until) >= 0) {
++    return 0;
++  }
++  for(p = nbr_table_head(rpl_parents); p != NULL; p = nbr_table_next(rpl_parents, p)) {
++    if(p == sdn_pinned) {
++      return p->dag != NULL && p->dag->used && p->rank != RPL_INFINITE_RANK;
++    }
++  }
++  return 0;
++}
++/*---------------------------------------------------------------------------*/
+ static void
+ rpl_set_preferred_parent(rpl_dag_t *dag, rpl_parent_t *p)
+ {
+@@ -805,6 +825,10 @@ rpl_select_dag(rpl_instance_t *instance, rpl_parent_t *p)
+     }
+   }
+ 
++  if(sdn_pin_active() && sdn_pinned->dag->preferred_parent == sdn_pinned) {
++    best_dag = sdn_pinned->dag;
++  }
++
+   if(best_dag == NULL) {
+     /* No parent found: the calling function needs to handle this problem. */
+     return NULL;
+@@ -931,8 +955,16 @@ best_parent(rpl_dag_t *dag, int fresh_only)
+ rpl_parent_t *
+ rpl_select_parent(rpl_dag_t *dag)
+ {
++  rpl_parent_t *best;
++
++  if(sdn_pin_active() && sdn_pinned->dag == dag) {
++    rpl_set_preferred_parent(dag, sdn_pinned);
++    dag->rank = rpl_rank_via_parent(sdn_pinned);
++    return dag->preferred_parent;
++  }
++
+   /* Look for best parent (regardless of freshness) */
+-  rpl_parent_t *best = best_parent(dag, 0);
++  best = best_parent(dag, 0);
+ 
+   if(best != NULL) {
+ #if RPL_WITH_PROBING
+@@ -1414,6 +1446,70 @@ rpl_recalculate_ranks(void)
+   }
+ }
+ /*---------------------------------------------------------------------------*/
++/*---------------------------------------------------------------------------*/
++/* SDN: id (IPv6 son bayti) ile verilen ebeveyni (herhangi bir DAG'da) sabitle.
++ * 0 = uygulandi, 1 = zaten bu ebeveyn, -1 = bulunamadi, -2 = uygun degil,
++ * -4 = kok, -5 = DAG secimi basarisiz */
++int
++rpl_sdn_pin_parent(uint8_t id, uint16_t hold_s)
++{
++  rpl_instance_t *instance = rpl_get_default_instance();
++  rpl_parent_t *p;
++  if(instance == NULL || instance->current_dag == NULL) {
++    return -1;
++  }
++  if(rpl_dag_root_is_root()) {
++    return -4;
++  }
++  for(p = nbr_table_head(rpl_parents); p != NULL; p = nbr_table_next(rpl_parents, p)) {
++    const uip_ipaddr_t *a = rpl_parent_get_ipaddr(p);
++    if(a == NULL || a->u8[15] != id || p->dag == NULL || !p->dag->used) {
++      continue;
++    }
++    if(p == instance->current_dag->preferred_parent) {
++      sdn_pinned = p;   /* kira yenileme: zaten bu ebeveyn ise sureyi uzat */
++      sdn_pin_until = clock_time() + (clock_time_t)hold_s * CLOCK_SECOND;
++      return 1;
++    }
++    if(p->rank == RPL_INFINITE_RANK || !acceptable_rank(p->dag, rpl_rank_via_parent(p))) {
++      return -2;
++    }
++    sdn_pinned = p;
++    sdn_pin_until = clock_time() + (clock_time_t)hold_s * CLOCK_SECOND;
++    return rpl_select_dag(instance, p) == NULL ? -5 : 0;
++  }
++  return -1;
++}
++/*---------------------------------------------------------------------------*/
++/* SDN telemetri: other=1 -> mevcut DAG disindaki, other=0 -> ayni DAG'daki
++ * (tercih edilen disinda) en iyi ebeveyn. Dondurur: id (yoksa 0), etx x16. */
++uint8_t
++rpl_sdn_best_alt_parent(int other, uint8_t *etx16)
++{
++  rpl_instance_t *instance = rpl_get_default_instance();
++  rpl_parent_t *p, *best = NULL;
++  if(instance == NULL || instance->current_dag == NULL) {
++    return 0;
++  }
++  for(p = nbr_table_head(rpl_parents); p != NULL; p = nbr_table_next(rpl_parents, p)) {
++    if(p->dag == NULL || !p->dag->used || p->rank == RPL_INFINITE_RANK ||
++       p == instance->current_dag->preferred_parent) {
++      continue;
++    }
++    if((p->dag != instance->current_dag) != (other != 0)) {
++      continue;
++    }
++    if(best == NULL || rpl_rank_via_parent(p) < rpl_rank_via_parent(best)) {
++      best = p;
++    }
++  }
++  if(best == NULL) {
++    return 0;
++  }
++  *etx16 = (uint8_t)(rpl_get_parent_link_metric(best) >> 3);
++  return rpl_parent_get_ipaddr(best)->u8[15];
++}
++/*---------------------------------------------------------------------------*/
+ int
+ rpl_process_parent_event(rpl_instance_t *instance, rpl_parent_t *p)
+ {
+diff --git a/os/net/routing/rpl-classic/rpl.h b/os/net/routing/rpl-classic/rpl.h
+index 4e8488f90..306279050 100644
+--- a/os/net/routing/rpl-classic/rpl.h
++++ b/os/net/routing/rpl-classic/rpl.h
+@@ -297,6 +297,8 @@ rpl_rank_t rpl_rank_via_parent(rpl_parent_t *p);
+ const linkaddr_t *rpl_get_parent_lladdr(rpl_parent_t *p);
+ uip_ipaddr_t *rpl_parent_get_ipaddr(rpl_parent_t *nbr);
+ rpl_parent_t *rpl_get_parent(const uip_lladdr_t *addr);
++int rpl_sdn_pin_parent(uint8_t id, uint16_t hold_s);
++uint8_t rpl_sdn_best_alt_parent(int other, uint8_t *etx16);
+ rpl_rank_t rpl_get_parent_rank(uip_lladdr_t *addr);
+ void rpl_dag_init(void);
+ uip_ds6_nbr_t *rpl_get_nbr(rpl_parent_t *parent);
+diff --git a/os/net/routing/rpl-lite/rpl-neighbor.c b/os/net/routing/rpl-lite/rpl-neighbor.c
+index a519f68bc..d4a9a346e 100644
+--- a/os/net/routing/rpl-lite/rpl-neighbor.c
++++ b/os/net/routing/rpl-lite/rpl-neighbor.c
+@@ -372,6 +372,59 @@ best_parent(int fresh_only)
+ 
+   return best;
+ }
++
++/*---------------------------------------------------------------------------*/
++/* SDN: kalıcı (hold-time'lı) ebeveyn sabitleme */
++static rpl_nbr_t *sdn_pinned = NULL;
++static clock_time_t sdn_pin_until = 0;
++
++static int
++sdn_pin_active(void)
++{
++  rpl_nbr_t *n;
++  if(sdn_pinned == NULL || (int32_t)(clock_time() - sdn_pin_until) >= 0) {
++    return 0;
++  }
++  for(n = nbr_table_head(rpl_neighbors); n != NULL;
++      n = nbr_table_next(rpl_neighbors, n)) {
++    if(n == sdn_pinned) {           /* hâlâ tabloda mı? */
++      return rpl_neighbor_is_acceptable_parent(n);
++    }
++  }
++  return 0;
++}
++
++/* dönüş: 0 = uygulandı, 1 = zaten bu ebeveyn, -1 = komşu yok,
++ * -2 = uygun/döngüsüz değil, -3 = rank değişimi Trickle reset eşiğini aşar */
++int
++rpl_sdn_pin_parent(uint8_t id, uint16_t hold_s)
++{
++  rpl_nbr_t *n;
++  for(n = nbr_table_head(rpl_neighbors); n != NULL;
++      n = nbr_table_next(rpl_neighbors, n)) {
++    const uip_ipaddr_t *a = rpl_neighbor_get_ipaddr(n);
++    int32_t dr;
++    if(a == NULL || a->u8[15] != id) {
++      continue;
++    }
++    if(n == curr_instance.dag.preferred_parent) {
++      return 1;
++    }
++    if(!rpl_neighbor_is_acceptable_parent(n) || !rpl_neighbor_is_parent(n)) {
++      return -2;
++    }
++    dr = (int32_t)rpl_neighbor_rank_via_nbr(n) - (int32_t)curr_instance.dag.rank;
++    if(dr > RPL_SIGNIFICANT_CHANGE_THRESHOLD || -dr > RPL_SIGNIFICANT_CHANGE_THRESHOLD) {
++      return -3;
++    }
++    sdn_pinned = n;
++    sdn_pin_until = clock_time() + (clock_time_t)hold_s * CLOCK_SECOND;
++    rpl_timers_schedule_state_update();   /* -> select_best -> tek DAO */
++    return 0;
++  }
++  return -1;
++}
++
+ /*---------------------------------------------------------------------------*/
+ rpl_nbr_t *
+ rpl_neighbor_select_best(void)
+@@ -382,6 +435,11 @@ rpl_neighbor_select_best(void)
+     return NULL; /* The root has no parent */
+   }
+ 
++  if(sdn_pin_active()) {
++    return sdn_pinned;        /* hold-time boyunca sabit */
++  }
++  sdn_pinned = NULL;          /* süre doldu / ebeveyn kayboldu: normal RPL */
++
+   /* Look for best parent (regardless of freshness) */
+   best = best_parent(0);
+ 
+diff --git a/os/net/routing/rpl-lite/rpl-neighbor.h b/os/net/routing/rpl-lite/rpl-neighbor.h
+index 43ed64128..d70bd501b 100644
+--- a/os/net/routing/rpl-lite/rpl-neighbor.h
++++ b/os/net/routing/rpl-lite/rpl-neighbor.h
+@@ -194,6 +194,7 @@ rpl_nbr_t *rpl_neighbor_select_best(void);
+ * byte. A value >= buflen if the buffer was too small.
+ */
+ int rpl_neighbor_snprint(char *buf, int buflen, rpl_nbr_t *nbr);
++int rpl_sdn_pin_parent(uint8_t id, uint16_t hold_s);
+ 
+ typedef rpl_nbr_t rpl_parent_t;
+ #define rpl_parent_get_from_ipaddr(addr) rpl_neighbor_get_from_ipaddr(addr)

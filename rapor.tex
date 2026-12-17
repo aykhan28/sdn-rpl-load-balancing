@@ -1,0 +1,510 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[turkish,shorthands=off]{babel}
+\usepackage[a4paper,top=1.9cm,bottom=2.0cm,left=1.9cm,right=1.9cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{hyperref}
+
+\graphicspath{{./}{results/analysis/}{analysis/}}
+
+\definecolor{r1color}{RGB}{31, 119, 180}
+\definecolor{r2color}{RGB}{214, 110, 25}
+\definecolor{bordercolor}{RGB}{44, 160, 44}
+\definecolor{isocolor}{RGB}{180, 40, 40}
+\definecolor{codebg}{RGB}{246, 248, 250}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=r1color!80!black,
+  citecolor=r1color!80!black,
+  urlcolor=r1color!80!black,
+  pdftitle={SDN Denetleyicili İki Köklü RPL/6LoWPAN Ağında Yük Dengeleme},
+  pdfauthor={Aykhan Shirinzade}
+}
+
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\setlist[itemize]{nosep,leftmargin=1.4em}
+\setlist[enumerate]{nosep,leftmargin=1.5em}
+\setlength{\parskip}{3pt}
+\setlength{\parindent}{0pt}
+
+\title{\vspace{-1.0cm}\textbf{Kablosuz Sensör Ağları -- Ödev 1}\\[0.25em]
+\large İki Köklü RPL/6LoWPAN Ağında SDN Denetleyicili Yük Dengeleme Tasarımı ve Cooja Değerlendirmesi}
+\author{Aykhan Shirinzade\\
+\small Karadeniz Teknik Üniversitesi, Bilgisayar Mühendisliği Bölümü}
+\date{25 Kasım 2026}
+
+\begin{document}
+\maketitle
+\vspace{-0.6cm}
+
+\begin{abstract}
+\noindent
+% DÜZELTME: ince yakınsama (80\pm35 -> 70\pm10 s, 220\pm35 -> 153\pm42 s) ve S4 hız iddiasının geri çekilmesi (45\pm10 -> 29\pm4 s -> ortak 7 düğümde anlamlı fark yok, p=0,23)
+Standart RPL (IPv6 Routing Protocol for Low-Power and Lossy Networks) yönlendirmesinde her düğüm tercih edilen ebeveynini yalnızca yerel komşu bağlantılarının ETX tabanlı amaç fonksiyonu (MRHOF) maliyetine göre seçer. Çok köklü (çoklu DODAG) ağlarda düğümlerin trafik hızları veya alt ağaç büyüklükleri dengesiz olduğunda bu yerel karar bir kökte aşırı yüklenmeye yol açar. Bu çalışmada, Contiki-NG (\texttt{v5.2-215-gc02eedae}) ve Cooja simülatörü üzerinde, iki köklü ($R_1, R_2$) ve 14 istemcili bir RPL/6LoWPAN ağı için merkezi bir Yazılım Tanımlı Ağ (SDN) yük dengeleme mimarisi tasarlanmış ve değerlendirilmiştir. Contiki-NG çekirdeğinin \texttt{rpl-classic} yığınına yalnızca 3 dosyayı etkileyen küçük bir yama uygulanarak sınır düğümlerinin tek bir kontrol komutuyla DODAG değiştirmesi ve yumuşak durumlu (soft-state) kira mekanizmasıyla yeni ebeveynlerini koruması sağlanmıştır. Veri paketlerine gömülü 20 baytlık telemetri ile toplanan yük ve alternatif komşu bilgileri üzerinden Jain adalet indeksini eniyileyen denetleyici; statik 3:1 dengesizlikte Jain indeksini $0{,}801 \pm 0{,}006$'dan $0{,}974 \pm 0{,}015$'e ($70 \pm 10$~s içinde), 10.~dakikada yük tersine çevrildiğinde ise $0{,}808 \pm 0{,}005$'ten $0{,}989 \pm 0{,}003$'e ($153 \pm 42$~s içinde) yükseltmiştir. Bu dengeleme kazanımı $\%100{,}0$ PDR korunurken yalnızca $+5$~ms gecikme, $+0{,}20$ atlama ve $+4{,}5$~pkt/dk kontrol yükü maliyetiyle elde edilmiştir. Ek puan kapsamındaki $R_2$ kök arızası senaryosunda ise erişilebilir düğümlerin tamamı $R_1$'e taşınmış; ortak 7 düğüm üzerinde standart RPL ile SDN arasında geçiş oranı ($\%85{,}7$'ye karşı $\%85{,}7$) veya geçiş süresi (medyan $45{,}3 \pm 9{,}6$~s'ye karşı $38{,}3 \pm 15{,}3$~s; eşli fark $-0{,}8 \pm 32{,}7$~s, Wilcoxon $p = 0{,}23$) açısından istatistiksel olarak anlamlı bir fark bulunmamıştır.
+\end{abstract}
+
+% ============================================================================
+\section{Problem Tanımı ve Sistem Mimarisi}
+% ============================================================================
+
+Düşük güçlü ve kayıplı ağlarda (LLN) standart RPL protokolü, her kök (ağ geçidi) etrafında yönlü ve döngüsüz bir grafik (DODAG) kurar. Contiki-NG'de varsayılan amaç fonksiyonu olan MRHOF (Minimum Rank with Hysteresis Objective Function), köke giden yoldaki toplam ETX (Expected Transmission Count) değerini en küçükleyen komşuyu ebeveyn seçer. Ancak MRHOF, köklerin taşıdığı toplam paket hızını veya alt ağaçların ürettiği trafik hacmini gözetmez. Sonuç olarak trafik üretiminin eşit olmadığı iki köklü bir topolojide bir kök ve ona 1 atlama uzaklıktaki aktarıcı düğümler yüksek yük altında kalırken diğer kök atıl kalır.
+
+Bu sorunu çözmek amacıyla veri düzlemi ile kontrol düzlemini ayıran merkezi bir SDN mimarisi geliştirilmiştir:
+\begin{itemize}
+  \item \textbf{Çoklu DODAG Desteği (\texttt{rpl-classic}):} Contiki-NG'nin \texttt{rpl-lite} yığını bellekte yalnızca tek bir DODAG tuttuğu için sınır düğümlerinin ikinci kökten gelen DIO (DODAG Information Object) mesajlarını aday olarak saklamasına elvermez. Bu nedenle sistemde \texttt{MAKE\_ROUTING\_RPL\_CLASSIC} seçilmiş, \texttt{RPL\_CONF\_MAX\_DAG\_PER\_INSTANCE = 2} ve saklamasız kip (\texttt{RPL\_MOP\_NON\_STORING}) etkinleştirilmiştir.
+  \item \textbf{Veri İçi İzleme (In-Band Telemetri):} İstemciler ek kontrol paketi üretmeden, köke gönderdikleri her UDP veri paketinin 20 baytlık yükü içine kendi kuyruk doluluklarını, yönlendirme hızlarını, mevcut DAG/ebeveyn bilgilerini ve her iki DODAG'daki en iyi alternatif ebeveynlerini gömer.
+  \item \textbf{Kök Ağ Geçitleri ($R_1, R_2$):} Her iki kök (\texttt{udp-server.c}), düğümlerden aldığı telemetriyi kendi seri portuna (\texttt{TEL} satırları) basar ve denetleyiciden seri port üzerinden aldığı metin tabanlı komutları (\texttt{PIN}, \texttt{LOAD}) 5 baytlık UDP paketlerine dönüştürerek ilgili düğüme iletir.
+  \item \textbf{Merkezi SDN Denetleyici:} Cooja Simulation Script Runner (Nashorn JS ES5) içinde çalışan denetleyici, simülasyon zamanıyla tam senkron biçimde her iki kökün seri port çıktılarını dinler, küresel ağaç haritası ile kök yüklerini hesaplar, Jain adalet indeksi eşik altına düştüğünde taşınacak sınır düğümünü seçer ve ilgili kökün seri portuna pinleme komutu yazar.
+\end{itemize}
+
+% ============================================================================
+\section{Çekirdek Yaması ve Protokol Tasarımı}
+% ============================================================================
+
+\subsection{Stok Contiki-NG Çekirdeğinden Farklar}
+Sistem, Contiki-NG \texttt{develop} dalının \texttt{v5.2-215-gc02eedae} sürümü üzerinde \texttt{TARGET=cooja} hedefiyle derlenmiştir. Stok depoya göre yalnızca 3 çekirdek dosyasında değişiklik yapılmıştır (\texttt{contiki-classic-sdn.patch}):
+\begin{enumerate}
+  \item \texttt{os/net/routing/rpl-classic/rpl-dag.c}: Düğümde sabitlenen ebeveyni tutan \texttt{sdn\_pinned} işaretçisi ve kira bitiş zamanını tutan \texttt{sdn\_pin\_until} değişkeni eklenmiştir.
+  \item \texttt{os/net/routing/rpl-classic/rpl.h}: Uygulama katmanının çağıracağı \texttt{rpl\_sdn\_pin\_parent()} ve \texttt{rpl\_sdn\_best\_alt\_parent()} fonksiyonlarının prototipleri tanımlanmıştır.
+  \item \texttt{os/net/mac/csma/csma-output.c}: CSMA kuyruğu dolduğu için düşürülen paketleri saymak üzere kümülatif 16 bitlik \texttt{sdn\_csma\_drops} sayacı eklenmiş ve \texttt{MAC\_TX\_QUEUE\_FULL} geri çağrısından hemen önce artırılmıştır.
+\end{enumerate}
+
+Çekirdeğe eklenen veya uyarlanan temel fonksiyonlar Tablo~\ref{tab:kernel_funcs}'te özetlenmiştir. \texttt{rpl\_select\_dag()} fonksiyonunun ebeveyn değişiminde Trickle zamanlayıcısını sıfırlaması (\texttt{rpl\_reset\_dio\_timer()}) stok davranış olarak korunmuştur; böylece sınır düğümü diğer DODAG'a geçtiğinde yeni DIO mesajını hızla yayınlar ve alt ağacındaki çocuk düğümler ek SDN komutuna gerek kalmadan yeni köke taşınır.
+
+\begin{table}[H]
+\centering
+\caption{Contiki-NG \texttt{rpl-classic} çekirdeğine eklenen/uyarlanan fonksiyonlar.}
+\label{tab:kernel_funcs}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+\textbf{Fonksiyon} & \textbf{Davranış ve Tasarım Gerekçesi} \\
+\midrule
+\texttt{sdn\_pin\_active()} & \texttt{sdn\_pinned != NULL}, kira süresi dolmamış ($(t - t_{\text{until}}) < 0$), ebeveyn hâlâ \texttt{rpl\_parents} tablosunda, DAG kullanımda ve \texttt{rank != RPL\_INFINITE\_RANK} ise $1$ döner. Koşullardan biri bozulduğunda pin otomatik kalkar ve stok MRHOF devreye girer. \\
+\texttt{rpl\_select\_parent(dag)} & Pin etkin ve \texttt{sdn\_pinned->dag == dag} ise tercih edilen ebeveyni \texttt{sdn\_pinned} olarak zorlar, rank değerini günceller ve MRHOF'un pini geri almasını engeller. \\
+\texttt{rpl\_select\_dag(inst, p)} & En iyi DAG seçiminden sonra pin etkinse ve \texttt{sdn\_pinned} o DAG'ın tercih edilen ebeveyniyse \texttt{best\_dag = sdn\_pinned->dag} ataması yaparak DODAG'lar arası geçişi zorlar. \\
+\texttt{rpl\_sdn\_pin\_parent(id, hold)} & \texttt{rpl\_parents} içinde herhangi bir DAG'da IPv6 son baytı (\texttt{u8[15]}) \texttt{id} olan komşuyu bulur, kabul edilebilir rank kontrolünden geçirir, \texttt{hold} saniyelik kira ile pini kurar (zaten tercih edilen ise kirayı yenileyip \texttt{1} döner) ve \texttt{rpl\_select\_dag()} çağırır. Kök düğümde \texttt{-4}, aday bulunamazsa \texttt{-1}, geçersiz rankta \texttt{-2} döner. \\
+\texttt{rpl\_sdn\_best\_alt\_parent(oth, \&etx)} & Mevcut tercih edilen ebeveyn dışındaki geçerli komşular arasında \texttt{rpl\_rank\_via\_parent()} değeri en küçük adayı bulur. \texttt{oth != 0} yalnızca diğer DODAG'daki, \texttt{oth == 0} ise aynı DODAG'daki en iyi alternatifi ve $\text{ETX}\times 16$ değerini (\texttt{metric >> 3}) döndürür. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Telemetri, Komut ve Seri Port Protokolü}
+İstemciler (UDP port 8765) köklere (UDP port 5678) gönderdikleri her pakette little-endian kodlanmış 20 baytlık bir telemetri yükü taşır (Tablo~\ref{tab:telem}). Kök, aldığı paketin ilk 4 baytını (\texttt{seq}) istemciye yansıtır ve seri port üzerinden denetleyiciye \texttt{TEL} satırı olarak aktarır. Uçtan uca tek yön gecikme kökte $\text{dly} = (\text{clock\_time()} - t_{\text{send}})\cdot 1000 / \text{CLOCK\_SECOND}$ ile, atlama sayısı ise $\text{hop} = \text{UIP\_TTL} - \text{ttl} + 1$ ($\text{UIP\_TTL}=64$) ile hesaplanır.
+
+\begin{table}[H]
+\centering
+\caption{Düğümden köke giden 20 baytlık veri içi (in-band) UDP telemetri paketi düzeni.}
+\label{tab:telem}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}c c l l X@{}}
+\toprule
+\textbf{Ofset} & \textbf{Bayt} & \textbf{Alan} & \textbf{Tip / Birim} & \textbf{Kaynak ve Anlam} \\
+\midrule
+0 & 4 & \texttt{seq} & \texttt{uint32} & Paket sıra numarası (\texttt{tx\_count}, 0'dan başlar) \\
+4 & 4 & \texttt{tsend} & \texttt{uint32} (ms) & Gönderim anındaki \texttt{clock\_time()} tick değeri ($1\text{ tick}=1\text{ ms}$) \\
+8 & 1 & \texttt{q} & \texttt{uint8} (pkt) & Anlık dolu kuyruk sayısı ($\text{QUEUEBUF\_CONF\_NUM} - \text{queuebuf\_numfree()}$) \\
+9 & 1 & \texttt{fwd} & \texttt{uint8} (pkt/2 s) & Son iki gönderim arasında yönlendirilen paket hızı (255'te doygun) \\
+10 & 1 & \texttt{dag} & \texttt{uint8} & Bağlı olunan kök ID'si (\texttt{dag\_id.u8[15]}: 1 veya 2; yoksa 0) \\
+11 & 1 & \texttt{par} & \texttt{uint8} & Tercih edilen ebeveyn ID'si (yoksa 0) \\
+12 & 1 & \texttt{etx} & \texttt{uint8} ($\text{ETX}\times 16$) & Mevcut ebeveyn bağlantı metriği ($\min(\text{metric} \gg 3, 254)$; yoksa 255) \\
+13--14 & 2 & \texttt{alt\_oth, etx\_oth} & \texttt{uint8, uint8} & Diğer DODAG'daki en iyi alternatif ID (0=yok) ve ETX$\times 16$ (255=yok) \\
+15--16 & 2 & \texttt{alt\_same, etx\_same} & \texttt{uint8, uint8} & Aynı DODAG'daki en iyi yedek ebeveyn ID ve ETX$\times 16$ \\
+17 & 1 & \texttt{mode} & \texttt{uint8} & Yük profili kipi ($0$: normal, $1$: tersine çevrilmiş) \\
+18--19 & 2 & \texttt{qdrop} & \texttt{uint16} & Kümülatif CSMA kuyruk taşması sayacı (\texttt{sdn\_csma\_drops}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Denetleyiciden köke seri port üzerinden 0,3~s aralıkla yazılan komutlar \texttt{PIN <düğüm> <yeni\_ebeveyn> <hold\_s>} veya \texttt{LOAD <düğüm> <mod>} biçimindedir. Kök bu satırı \texttt{serial\_line\_event\_message} ile okuyup 5 baytlık aşağı yönlü UDP komutuna çevirir: \texttt{[tip][arg][arg2\_lo][arg2\_hi][nonce]}. İlk bayt \texttt{0xA5} ise \texttt{PIN} (\texttt{arg} = hedef ebeveyn ID, \texttt{arg2} = 16 bit \texttt{hold} süresi), \texttt{0xA6} ise \texttt{LOAD} (\texttt{arg} = yük kipi) olarak yorumlanır. İstemciler ayrıca 30~s'de bir \texttt{STAT} (gönderim, kaçan gönderim, ICMPv6, yönlendirme, kuyruk kaybı, ebeveyn değişimi ve Energest tick değerleri), kökler ise 10~s'de bir \texttt{RSTAT} istatistik satırı basar.
+
+% ============================================================================
+\section{SDN Karar Algoritması ve Salınım Önleme Mekanizması}
+% ============================================================================
+
+\subsection{Denge Ölçüsü ve Yük Kestirimi}
+Denetleyici, her $\text{EPOCH} = 30$~s periyodunda iki kökten gelen \texttt{TEL} mesajlarını sayarak kök yüklerini ($x_1, x_2$, paket/s) ve her düğümün trafik hızını ($\text{rate}_i$) üstel hareketli ortalama ($\alpha = 0{,}5$) ile günceller:
+\begin{equation}
+x_r \leftarrow \alpha \cdot \frac{n_r}{\Delta t} + (1 - \alpha) \cdot x_r, \qquad
+J(x_1, x_2) = \frac{(x_1 + x_2)^2}{2\,(x_1^2 + x_2^2)}
+\end{equation}
+İki köklü sistemde $J = 1{,}0$ tam dengeyi, $J = 0{,}5$ tüm yükün tek kökte toplandığını, 3:1 yük dengesizliği ise $J = (3+1)^2 / (2\cdot(9+1)) = 0{,}800$ değerini verir. Denetleyici, telemetrideki \texttt{par} alanından güncel ağaç yapısını çıkarır; bir sınır düğümü $c$'nin taşınması hâlinde diğer köke aktarılacak toplam yük, $c$'nin kendisi ve alt ağacındaki tüm çocuk düğümlerin hızlarının toplamı olarak hesaplanır: $S(c) = \sum_{i \in \mathcal{T}(c)} \text{rate}_i$.
+
+\subsection{Sınır Düğümü Seçim Kuralı}
+İlk ısınma süresi ($\text{WARMUP} = 150$~s) geçtikten sonra, iki kök de sağlıklı (son 25~s içinde mesaj alınmış), yerleşim kilidi (\texttt{lockUntil}) açık ve $J < J_{\text{TH}} = 0{,}90$ ise karar motoru tetiklenir. Aşırı yüklü kök $o = \arg\max(x_1, x_2)$ ve az yüklü kök $u$ belirlenir. Her periyotta en fazla $K = 1$ sınır düğümü seçilir. Aday düğüm $c$ için aşağıdaki filtreler uygulanır:
+\begin{itemize}
+  \item $c$ aşırı yüklü kökte olmalı ($\text{dag}(c) = o$), telemetrisi taze olmalı ($T - t_{\text{son}}(c) \le \text{STALE} = 120$~s) ve diğer DODAG'da geçerli bir alternatifi bulunmalıdır ($\text{alt}(c) = a \neq 0$, $a = u$ veya $\text{dag}(a) = u$).
+  \item Düğüm bekleme süresinde olmamalı ($T \ge \text{holdUntil}[c]$) ve döngü önlemek için $a \notin \mathcal{T}(c)$ olmalıdır.
+\end{itemize}
+
+Geçerli her sınır düğümü için beklenen yeni Jain indeksi $J_n = J(x_o - S(c),\, x_u + S(c))$ ve bağlantı kalitesi farkı $\Delta\text{ETX} = \max\left(0,\, (\text{aetx}(c) - \text{etx}(c))/16\right)$ hesaplanarak birleşik fayda skoru elde edilir:
+\begin{equation}
+\text{skor}(c) = \bigl(J_n - J(x_o, x_u)\bigr) - \lambda \cdot \Delta\text{ETX}, \qquad \lambda = 0{,}02
+\end{equation}
+Skoru en az $\text{MARGIN} = 0{,}02$ olan adaylar arasından en yüksek skora sahip düğüm $c^*$ seçilir ve $o$ kökünün seri portuna \texttt{PIN $c^*$ $a$ 90} komutu yazılır. \textbf{Gerekçe:} Formülün ilk terimi küresel yük dengesi kazancını, ikinci terimi ise daha kötü kaliteli veya daha uzun yeni yolun yaratacağı gecikme ve tekrar iletim maliyetini dengeler. $K=1$ seçimi, aynı anda birden fazla sınır düğümünün taşınıp yük dengesini ters yönde aşmasını (overshoot) engeller.
+
+\subsection{Salınım (Ping-Pong) Önleme ve Kök Arızası Davranışı}
+Düğümlerin iki DODAG arasında sürekli gidip gelmesini önlemek için dört katmanlı bir kararlılık mekanizması uygulanmıştır (Tablo~\ref{tab:params}):
+\begin{enumerate}
+  \item \textbf{Histerezis Marjı ($\text{MARGIN} = 0{,}02$):} Önemsiz dengesizliklerde gereksiz ebeveyn değişimi yapılmaz.
+  \item \textbf{Yerleşme Süresi ($\text{SETTLE} = 60$~s):} Bir taşıma kararından sonra 60~s boyunca yeni karar verilmez; böylece alt ağacın yeni DODAG'a yerleşmesi ve üstel ortalama kök yüklerinin güncel durumu yansıtması beklenir.
+  \item \textbf{Alt Ağaç Bekleme Süresi ($\text{COOLDOWN} = 240$~s):} Taşınan sınır düğümünün ve alt ağacındaki tüm düğümlerin \texttt{holdUntil} değeri $T + 240$~s yapılır; bu süre boyunca tekrar aday olamazlar.
+  \item \textbf{Yumuşak Durumlu Kira ve Yenileme ($\text{HOLD} = 90$~s):} Düğümde pin yalnızca 90~s geçerlidir. Denetleyici sağlıklı olduğu sürece her periyotta ($\ge 29$~s geçtiğinde) pinli düğümlere mevcut kökleri üzerinden kira yenileme \texttt{PIN} komutu gönderir. Düğüm zaten hedef ebeveynde olduğu için \texttt{res = 1} döndürerek ebeveyn değişimi veya Trickle sıfırlaması yapmadan yalnızca kirayı uzatır. Yük tersine döndüğünde aşırı yüklü kök değişir; bekleme süresi dolan sınır düğümünün eski DODAG'daki komşusu artık alternatif aday olarak görünür ve yeni \texttt{PIN} kararıyla geri taşınır.
+\end{enumerate}
+
+\textbf{R2 Kök Arızası ($S_4$) Mekanizması:} $t = 400$~s'de $R_2$ simülasyondan kaldırıldığında, 25~s içinde $R_2$ sessiz kalınca denetleyici sağlık bayrağını düşürüp kira yenilemeyi durdurur; $\text{FAIL\_DETECT} = 30$~s aşıldığında arıza ilan edilip pin listesi sıfırlanır. SDN açık koşuda denetleyici, $R_2$ tarafında olup $R_1$ alternatifi bilinen sınır düğümleri için $R_1$ üzerinden en iyi çaba (best-effort) \texttt{PIN} komutları dener; ayrıca kira yenilemesi kesildiği için daha önce $R_2$'ye pinlenmiş düğümlerin kilitleri süresi dolduğunda otomatik düşerek stok MRHOF ile $R_1$'e geçişi serbest bırakır.
+
+% ============================================================================
+\section{Simülasyon Kurulumu, Topoloji ve Senaryolar}
+% ============================================================================
+
+\subsection{Topoloji ve Radyo Parametreleri}
+Cooja simülasyonları \texttt{UDGM: Distance Loss} radyo modeli ile iletim menzili $50{,}0$~m, girişim menzili $100{,}0$~m, $\text{success\_ratio\_tx} = \text{success\_ratio\_rx} = 1{,}0$ ve Cooja varsayılan $250$~kbit/s bit hızında yürütülmüştür. Tüm düğümler $t = 0$~s'de eşzamanlı başlatılmış (\texttt{motedelay\_us = 0}), MAC katmanında varsayılan CSMA kullanılmıştır. Tablo~\ref{tab:params} tüm sistem ve simülasyon sabitlerini özetlemektedir.
+
+\begin{table}[H]
+\centering
+\caption{Simülasyon, RPL, SDN denetleyici ve Energest parametreleri.}
+\label{tab:params}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}l l @{\hspace{1.2em}} l l@{}}
+\toprule
+\textbf{Parametre} & \textbf{Değer} & \textbf{Parametre} & \textbf{Değer} \\
+\midrule
+Contiki-NG / Hedef & \texttt{v5.2-215-gc02eedae} / \texttt{cooja} & Denetleyici periyodu (\texttt{EPOCH}) & 30 s (ısınma: 150 s) \\
+RPL yığını / kip & \texttt{rpl-classic} / Non-Storing, MRHOF & Jain eşiği ($J_{\text{TH}}$) / Marj & $0{,}90$ / $0{,}02$ \\
+RPL DIO / Probing & $\text{min}=12$ (4,096 s), $\text{dbl}=8$, 60 s & $K$ / $\lambda$ / $\alpha$ / \texttt{STALE} & $1$ / $0{,}02$ / $0{,}5$ / 120 s \\
+Kuyruk / Komşu tablosu & \texttt{QUEUEBUF}=64 / \texttt{NBR\_MAX}=300 & \texttt{HOLD} / \texttt{SETTLE} / \texttt{COOLDOWN} & 90 s / 60 s / 240 s \\
+Radyo (UDGM) & TX: 50 m, INT: 100 m, TX/RX: 1,0 & Arıza tespiti (\texttt{FAIL\_DETECT}) & 30 s (sağlık: 25 s) \\
+Trafik (Grup A / B) & 10 s ([5,15) s) / 30 s ([15,45) s) & Energest (Tmote Sky, 3,0 V) & CPU: 1,8, TX: 17,4, RX: 18,8 mA \\
+Tohumlar (Seeds) & 1, 2, 3 (her senaryo 3 tekrar) & Pil modeli (2$\times$AA, 2500 mAh) & $27\,000$~J ($3{,}0$~V) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Ağ, 2 kök ($R_1 = 1$, $R_2 = 2$) ve 14 istemciden ($3\dots 16$) oluşmaktadır. Başlangıçta \texttt{SDN\_GROUP\_A\_MASK = 0x6D88} ile 7 düğüm ($3, 7, 8, 10, 11, 13, 14$) $R_1$ altında hızlı grup (1 pkt/10 s, toplam $0{,}70$~pkt/s), kalan 7 düğüm ($4, 5, 6, 9, 12, 15, 16$) ise $R_2$ altında yavaş grup (1 pkt/30 s, toplam $0{,}233$~pkt/s) olarak atanmıştır. Böylece kuramsal 3:1 dengesizlik ($J = 0{,}800$) oluşturulmuştur. Şekil~\ref{fig:topo}, \texttt{tr\_tpl.csc} dosyasındaki gerçek koordinatlara göre topolojiyi, taban çizgi yönlendirme ağaçlarını ve sınır bağlantıları göstermektedir.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=0.072, >=stealth, font=\scriptsize]
+  % TX menzil cemberleri (50m)
+  \draw[r1color!35, dashed, thick] (74.84, 28.17) circle (50);
+  \draw[r2color!35, dashed, thick] (-17.83, 25.06) circle (50);
+
+  % Capraz DODAG (sinir) baglantilari (<= 50 m)
+  \draw[bordercolor, dashed, thick] (5.19, 47.98) -- (53.15, 51.60);
+  \draw[bordercolor, dashed, thick] (5.19, 47.98) -- (45.83, 26.39);
+  \draw[bordercolor, dashed, thick] (18.94, 20.83) -- (53.15, 51.60);
+  \draw[bordercolor, dashed, thick] (18.94, 20.83) -- (45.83, 26.39);
+
+  % Taban cizgi R1 agaci (s1_base_s1)
+  \draw[r1color!75, thick, ->] (129.27, 55.00) -- (99.80, 51.59);
+  \draw[r1color!75, thick, ->] (99.80, 51.59) -- (74.84, 28.17);
+  \draw[r1color!75, thick, ->] (105.47, 16.76) -- (74.84, 28.17);
+  \draw[r1color!75, thick, ->] (53.15, 51.60) -- (74.84, 28.17);
+  \draw[r1color!75, thick, ->] (110.83, 86.90) -- (76.34, 68.51);
+  \draw[r1color!75, thick, ->] (76.34, 68.51) -- (74.84, 28.17);
+  \draw[r1color!75, thick, ->] (45.83, 26.39) -- (74.84, 28.17);
+
+  % Taban cizgi R2 agaci (s1_base_s1)
+  \draw[r2color!80, thick, ->] (-7.59, 73.72) -- (-17.83, 25.06);
+  \draw[r2color!80, thick, ->] (5.19, 47.98) -- (-17.83, 25.06);
+  \draw[r2color!80, thick, ->] (18.94, 20.83) -- (-17.83, 25.06);
+  \draw[r2color!80, thick, ->] (-40.89, 6.88) -- (-17.83, 25.06);
+  \draw[r2color!80, thick, ->] (-39.10, 61.85) -- (-17.83, 25.06);
+  \draw[r2color!80, thick, ->] (-34.45, 89.04) -- (-39.10, 61.85);
+  \draw[r2color!80, thick, ->] (23.48, 92.76) -- (-7.59, 73.72);
+
+  % Kokler
+  \node[draw=r1color!90!black, fill=r1color!25, rectangle, minimum size=15pt, thick] (n1) at (74.84, 28.17) {\textbf{R1}};
+  \node[draw=r2color!90!black, fill=r2color!25, rectangle, minimum size=15pt, thick] (n2) at (-17.83, 25.06) {\textbf{R2}};
+
+  % Grup A (R1 tarafi - normal)
+  \foreach \id/\x/\y in {3/129.27/55.00, 7/99.80/51.59, 8/105.47/16.76, 11/110.83/86.90, 14/76.34/68.51} {
+    \node[draw=r1color, fill=r1color!12, circle, inner sep=1.5pt, minimum size=13pt, thick] at (\x,\y) {\id};
+  }
+  % Grup A (R1 tarafi - sinir dugumleri)
+  \foreach \id/\x/\y in {10/53.15/51.60, 13/45.83/26.39} {
+    \node[draw=bordercolor!85!black, fill=r1color!20, circle, double, inner sep=1.2pt, minimum size=13pt, thick] at (\x,\y) {\textbf{\id}};
+  }
+
+  % Grup B (R2 tarafi - normal)
+  \foreach \id/\x/\y in {4/-7.59/73.72, 12/-34.45/89.04, 15/-39.10/61.85, 16/23.48/92.76} {
+    \node[draw=r2color, fill=r2color!12, circle, inner sep=1.5pt, minimum size=13pt, thick] at (\x,\y) {\id};
+  }
+  % Grup B (R2 tarafi - sinir dugumleri)
+  \foreach \id/\x/\y in {5/5.19/47.98, 6/18.94/20.83} {
+    \node[draw=bordercolor!85!black, fill=r2color!20, circle, double, inner sep=1.2pt, minimum size=13pt, thick] at (\x,\y) {\textbf{\id}};
+  }
+  % Izole dugum 9
+  \node[draw=isocolor, fill=isocolor!15, circle, dashed, inner sep=1.5pt, minimum size=13pt, thick] at (-40.89, 6.88) {\textbf{9}};
+  \node[isocolor, anchor=north, font=\tiny] at (-40.89, 0.0) {yalnız $R_2$ menzilinde};
+
+  % Lejant
+  \node[anchor=west, align=left, draw=gray!50, fill=white, inner sep=4pt, font=\tiny] at (-68, -28) {
+    \textcolor{r1color}{\rule{8pt}{1.5pt}} $R_1$ DODAG (Grup A: 10 s) \quad
+    \textcolor{r2color}{\rule{8pt}{1.5pt}} $R_2$ DODAG (Grup B: 30 s) \quad
+    \textcolor{bordercolor}{\textbf{- - -}} Çapraz DODAG bağlantısı ($\le 50$~m) \\
+    Çift halkalı düğümler (\textbf{5, 6, 10, 13}): Sınır düğümleri \quad
+    Kesikli çemberler: $R_1, R_2$ için 50~m TX menzili \quad
+    \textcolor{isocolor}{\textbf{9}}: $R_2$ arızasında izole
+  };
+\end{tikzpicture}
+\caption{Cooja topolojisi (\texttt{tr\_tpl.csc} gerçek koordinatları), başlangıç DODAG ağaçları ve 4 sınır düğümü ($5, 6, 10, 13$).}
+\label{fig:topo}
+\end{figure}
+
+Taban çizgi doğrulamasında (\texttt{s1\_base\_s1.log}, 150--900~s) tam olarak 4 sınır düğümünün ($5, 6$ $R_2$ tarafında; $10, 13$ $R_1$ tarafında) $\%100$ oranında karşı DODAG adayı gördüğü doğrulanmıştır. Düğüm 9 $(-40{,}89;\; 6{,}88)$ ise $R_2$'ye $29{,}36$~m mesafede iken en yakın diğer sensör düğümü olan 15'e $(-39{,}10;\; 61{,}85)$ $55{,}00$~m ($> 50{,}0$~m) uzaklıktadır; bu nedenle $R_2$ dışında hiçbir komşusu yoktur.
+
+\subsection{Deney Senaryoları ve Ölçüm Pencereleri}
+Tüm değerlendirmeler 6 senaryo $\times$ 3 rastgele tohum (toplam 18 koşu) üzerinden yürütülmüştür:
+\begin{itemize}
+  \item \textbf{\texttt{s1\_base} ve \texttt{s2\_sdn} (Statik 3:1 Dengesizlik, 900 s):} Standart RPL (SDN kapalı) ve SDN açık karşılaştırması. Ölçüm penceresi: $\text{all} = [150, 900]$~s.
+  \item \textbf{\texttt{s3\_base\_flip} ve \texttt{s3\_sdn\_flip} (Dinamik Yük Tersine Çevirme, 1500 s):} $t = 600$~s'de tüm istemcilere \texttt{LOAD <id> 1} komutu gönderilerek Grup A yavaş (30~s), Grup B hızlı (10~s) kipe alınır. Pencereler: $\text{pre} = [150, 600]$~s, $\text{post} = [690, 1500]$~s.
+  \item \textbf{\texttt{s4\_base\_kill} ve \texttt{s4\_sdn\_kill} (Ek Puan -- $R_2$ Kök Arızası, 900 s):} $t = 400$~s'de \texttt{sim.removeMote()} ile $R_2$ simülasyondan kaldırılır. Pencereler: $\text{pre} = [150, 400]$~s, $\text{post} = [520, 900]$~s.
+\end{itemize}
+
+% DÜZELTME: yakınsama tanımı ince ölçüme güncellendi; 60 s kutu (art arda 2 kutu) -> 30 s kayan pencere, 5 s adım, ardışık 30 s J>=0,90
+Ölçüt tanımları şöyledir: \textbf{PDR}, köklerce alınan \texttt{TEL} sayısının düğümlerin \texttt{STAT} farkından elde edilen sunulan paket sayısına ($\Delta\text{stx} + \Delta\text{miss}$) oranıdır. \textbf{Kontrol yükü}, tüm düğüm ve köklerin ICMPv6 gönderimleri (RPL + komşu keşfi) ile penceredeki \texttt{PIN} komutlarının dakika başına toplamıdır (deney sürücüsü olan \texttt{LOAD} komutları dâhil değildir). \textbf{Dengeye ulaşma süresi} için $J$, $30$~s kayan pencere ve $5$~s adımla hesaplanmıştır; yakınsama süresi, $J \ge 0{,}90$ koşulunun ardışık $30$~s sağlandığı ilk pencerenin sonudur (başlangıç: \texttt{s2} için ilk taşıma kararı $t=150$~s, \texttt{s3} için yük tersine çevirme $t=600$~s). \textbf{Enerji ve ömür}, köke 1 atlama uzaklıktaki en fazla paket aktaran (sıcak) düğümün Energest tick farklarından Tmote Sky (MSP430F1611 + CC2420, 3,0~V) akım sabitleriyle ve $2\times$AA ($2500$~mAh, $27\,000$~J) pil varsayımıyla hesaplanmıştır.
+
+% ============================================================================
+\section{Deneysel Sonuçlar ve Analiz}
+% ============================================================================
+
+Tablo~\ref{tab:win_metrics} pencere düzeyindeki, Tablo~\ref{tab:run_metrics} ise koşu düzeyindeki tüm ölçütleri 3 tohumun ortalaması $\pm$ örnek standart sapması olarak sunmaktadır.
+
+\begin{table}[H]
+\centering
+\caption{Pencere düzeyindeki başarım ölçütleri (3 tohum ortalaması $\pm$ standart sapma).}
+\label{tab:win_metrics}
+\scriptsize
+\setlength{\tabcolsep}{3.0pt}
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+\textbf{Senaryo:Pencere} & \textbf{$R_1$ Yük} & \textbf{$R_2$ Yük} & \textbf{Jain} & \textbf{PDR} & \textbf{Gecikme} & \textbf{Hop} & \textbf{Kuyruk} & \textbf{Kontrol} & \textbf{TX Görev} \\
+ & (pkt/s) & (pkt/s) & ($J$) & (\%) & (ms) &  & Kaybı & (pkt/dk) & (\%) \\
+\midrule
+\texttt{s1\_base:all}       & $0{,}71\pm0{,}01$ & $0{,}24\pm0{,}01$ & $0{,}801\pm0{,}006$ & $100{,}0\pm0{,}0$ & $32\pm0$ & $1{,}29\pm0{,}00$ & $0{,}0\pm0{,}0$ & $19{,}3\pm0{,}4$ & $0{,}247\pm0{,}059$ \\
+\texttt{s2\_sdn:all}        & $0{,}55\pm0{,}02$ & $0{,}40\pm0{,}03$ & $0{,}974\pm0{,}015$ & $100{,}0\pm0{,}0$ & $37\pm2$ & $1{,}49\pm0{,}08$ & $0{,}0\pm0{,}0$ & $23{,}8\pm1{,}2$ & $0{,}258\pm0{,}040$ \\
+\midrule
+\texttt{s3\_base\_flip:pre} & $0{,}70\pm0{,}01$ & $0{,}24\pm0{,}00$ & $0{,}808\pm0{,}003$ & $100{,}0\pm0{,}0$ & $32\pm0$ & $1{,}29\pm0{,}00$ & $0{,}0\pm0{,}0$ & $21{,}7\pm0{,}9$ & $0{,}246\pm0{,}060$ \\
+\texttt{s3\_base\_flip:post}& $0{,}25\pm0{,}00$ & $0{,}71\pm0{,}01$ & $0{,}808\pm0{,}005$ & $100{,}0\pm0{,}0$ & $33\pm0$ & $1{,}28\pm0{,}00$ & $0{,}0\pm0{,}0$ & $16{,}0\pm0{,}4$ & $0{,}173\pm0{,}001$ \\
+\texttt{s3\_sdn\_flip:pre}  & $0{,}57\pm0{,}04$ & $0{,}37\pm0{,}04$ & $0{,}952\pm0{,}031$ & $100{,}0\pm0{,}0$ & $36\pm2$ & $1{,}46\pm0{,}09$ & $0{,}0\pm0{,}0$ & $27{,}1\pm1{,}4$ & $0{,}242\pm0{,}060$ \\
+\texttt{s3\_sdn\_flip:post} & $0{,}46\pm0{,}06$ & $0{,}49\pm0{,}06$ & $0{,}989\pm0{,}003$ & $100{,}0\pm0{,}1$ & $43\pm5$ & $1{,}66\pm0{,}18$ & $0{,}0\pm0{,}0$ & $23{,}9\pm0{,}5$ & $0{,}356\pm0{,}117$ \\
+\midrule
+\texttt{s4\_base\_kill:pre} & $0{,}70\pm0{,}00$ & $0{,}24\pm0{,}01$ & $0{,}810\pm0{,}009$ & $100{,}0\pm0{,}0$ & $32\pm1$ & $1{,}29\pm0{,}00$ & $0{,}0\pm0{,}0$ & $20{,}6\pm0{,}8$ & $0{,}250\pm0{,}067$ \\
+\texttt{s4\_base\_kill:post}& $0{,}93\pm0{,}01$ & $0{,}00\pm0{,}00$ & $0{,}500\pm0{,}000$ & $96{,}2\pm0{,}4$  & $41\pm1$ & $1{,}63\pm0{,}00$ & $0{,}0\pm0{,}0$ & $14{,}7\pm0{,}2$ & $0{,}276\pm0{,}010$ \\
+\texttt{s4\_sdn\_kill:pre}  & $0{,}58\pm0{,}03$ & $0{,}36\pm0{,}04$ & $0{,}943\pm0{,}031$ & $100{,}0\pm0{,}0$ & $36\pm1$ & $1{,}44\pm0{,}07$ & $0{,}0\pm0{,}0$ & $27{,}0\pm2{,}5$ & $0{,}246\pm0{,}080$ \\
+\texttt{s4\_sdn\_kill:post} & $0{,}94\pm0{,}01$ & $0{,}00\pm0{,}00$ & $0{,}500\pm0{,}000$ & $96{,}3\pm0{,}3$  & $42\pm1$ & $1{,}64\pm0{,}00$ & $0{,}0\pm0{,}0$ & $15{,}1\pm1{,}1$ & $0{,}284\pm0{,}009$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Koşu düzeyindeki geçiş, kontrol ve yakınsama ölçütleri (3 tohum ortalaması $\pm$ standart sapma).}
+\label{tab:run_metrics}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+\textbf{Senaryo} & \textbf{Ebeveyn} & \textbf{SDN Taşıma} & \textbf{PIN Komutu} & \textbf{Denge Başl.} & \textbf{Denge Flip} & \textbf{$R_1$'e Geçen} & \textbf{Son Geçen} & \textbf{Medyan Geçiş} \\
+ & \textbf{Değişimi} & \textbf{Kararı} & \textbf{(Kira Dâhil)} & \textbf{(s)} & \textbf{(s)} & \textbf{(\%)} & \textbf{(s)} & \textbf{(s)} \\
+\midrule
+\texttt{s1\_base}      & $0{,}0\pm0{,}0$  & $0{,}0\pm0{,}0$ & $0{,}0\pm0{,}0$   & --         & --          & --          & --         & -- \\
+% DÜZELTME: ince yakınsama (s2_sdn başlangıç dengesi); 80\pm35 -> 70\pm10
+\texttt{s2\_sdn}       & $2{,}0\pm0{,}0$  & $2{,}0\pm0{,}0$ & $41{,}3\pm6{,}7$  & $70\pm10$  & --          & --          & --         & -- \\
+\texttt{s3\_base\_flip}& $0{,}0\pm0{,}0$  & $0{,}0\pm0{,}0$ & $0{,}0\pm0{,}0$   & --         & --          & --          & --         & -- \\
+% DÜZELTME: ince yakınsama (s3_sdn_flip başlangıç ve flip sonrası); 80\pm35 -> 70\pm10, 220\pm35 -> 153\pm42
+\texttt{s3\_sdn\_flip} & $6{,}3\pm0{,}6$  & $4{,}7\pm0{,}6$ & $131{,}3\pm8{,}5$ & $70\pm10$  & $153\pm42$  & --          & --         & -- \\
+\texttt{s4\_base\_kill}& $6{,}0\pm0{,}0$  & $0{,}0\pm0{,}0$ & $0{,}0\pm0{,}0$   & --         & --          & $86\pm0$    & $55\pm14$  & $45\pm10$ \\
+% DÜZELTME: ince ölçüm s4 için yapılmadı (80\pm35 korundu); S4 geçiş hücreleri tüm-küme (yanlı) değerlerdir
+\texttt{s4\_sdn\_kill} & $10{,}3\pm1{,}5$ & $2{,}0\pm0{,}0$ & $14{,}0\pm4{,}4$  & $80\pm35$  & --          & $88\pm1$    & $70\pm50$  & $29\pm4$ \\
+\bottomrule
+\end{tabular}
+
+% DÜZELTME: tab:run_metrics altına S4 tüm-küme yanlılık ve s4 ince ölçüm notu eklendi; yok -> tablo notu
+\vspace{2pt}
+\parbox{\textwidth}{\scriptsize \textit{Not:} \texttt{s4\_base\_kill} ve \texttt{s4\_sdn\_kill} satırlarındaki $R_1$'e geçen, son geçen ve medyan geçiş sütunları tüm-küme (yanlı) değerlerdir; ortak 7 düğüm karşılaştırması Bölüm~\ref{sec:s4kill}'te sunulmuştur. \texttt{s4\_sdn\_kill} başlangıç dengesi hücresi ($80\pm35$~s) $60$~s kutu ölçümüdür (ince ölçüm \texttt{s4} için yapılmamıştır).}
+\end{table}
+
+\subsection{Statik Yük Dengeleme ve Dinamik Yük Tersine Çevirme}
+Şekil~\ref{fig:jain_time} ve Şekil~\ref{fig:root_load}, iki kök arasındaki trafik paylaşımının zamanla ve pencere ortalamalarında nasıl değiştiğini göstermektedir:
+\begin{itemize}
+% DÜZELTME: taşınan düğümler (10 ve 13 -> tohum 1 ve 3'te 13 ve 10, tohum 2'de 10 ve 14) ve ince yakınsama (80\pm35 -> 70\pm10 s)
+  \item \textbf{Statik 3:1 Dengesizlik (\texttt{s1\_base} vs.\ \texttt{s2\_sdn}):} Standart RPL altında $R_1$ kökü $0{,}71 \pm 0{,}01$~pkt/s, $R_2$ kökü $0{,}24 \pm 0{,}01$~pkt/s yük taşımakta ve Jain indeksi $0{,}801 \pm 0{,}006$ seviyesinde sabit kalmaktadır. SDN etkinleştirildiğinde denetleyici, $R_1$ tarafındaki 2 düğümü (tohum 1 ve 3'te 13 ve 10; tohum 2'de 10 ve 14) $R_2$ DODAG'ına taşıyarak yükü $0{,}55 \pm 0{,}02$ ve $0{,}40 \pm 0{,}03$~pkt/s değerlerine dengelemiştir. Jain indeksi $70 \pm 10$~s içinde $0{,}90$ eşiğinin üzerine çıkarak tüm pencerede $0{,}974 \pm 0{,}015$ ortalamasına ulaşmış, koşu boyunca yalnızca $2{,}0 \pm 0{,}0$ ebeveyn değişimi gerçekleşmiş ve hiç salınım (ping-pong) yaşanmamıştır.
+% DÜZELTME: ince yakınsama (flip sonrası); 220\pm35 s -> 153\pm42 s
+  \item \textbf{Dinamik Senaryo (\texttt{s3\_base\_flip} vs.\ \texttt{s3\_sdn\_flip}):} $t = 600$~s'de yükler tersine çevrildiğinde standart RPL'de yükler doğrudan $R_1=0{,}25$, $R_2=0{,}71$~pkt/s biçiminde yer değiştirmiş ve $J$ yine $0{,}808 \pm 0{,}005$ düzeyinde kalmıştır (Şekil~\ref{fig:jain_time} orta paneldeki 11.~dakikadaki tek dakikalık tepe, 60~s'lik kutu içinde $R_1$'in eski hızlı ve $R_2$'nin yeni hızlı paketlerinin geçici örtüşmesinden kaynaklanmaktadır). SDN denetleyicisinde ise önce $R_2$'deki yük artışı algılanmış, bekleme sürelerinin dolmasıyla ortalama $4{,}7 \pm 0{,}6$ taşıma kararıyla $153 \pm 42$~s içinde yeni denge kurulmuş ve \texttt{post} penceresinde $J = 0{,}989 \pm 0{,}003$ ($R_1=0{,}46$, $R_2=0{,}49$~pkt/s) elde edilmiştir.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig_jain_time.png}
+\caption{Üç senaryo grubunda 60~s'lik kutularla Jain adalet indeksinin zamana göre değişimi (3 tohum ortalaması $\pm$ std bandı).}
+\label{fig:jain_time}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig_root_load.png}
+\caption{Senaryo ve ölçüm pencerelerine göre $R_1$ yükü, $R_2$ yükü ve Jain adalet indeksi karşılaştırması.}
+\label{fig:root_load}
+\end{figure}
+
+\subsection{PDR, Gecikme, Atlama, Kuyruk Kaybı, Enerji ve Kontrol Yükü}
+Şekil~\ref{fig:metrics}, ikincil başarım ölçütlerindeki değişimi özetlemektedir:
+\begin{itemize}
+  \item \textbf{PDR ve Kuyruk Kaybı:} Kök arızası dışındaki tüm senaryolarda PDR $\%100{,}0$ olarak korunmuştur. CSMA kuyruk kaybı tüm senaryolarda $0{,}0 \pm 0{,}0$'dır; bunun nedeni Cooja platformunda \texttt{QUEUEBUF\_CONF\_NUM = 64} tampon büyüklüğünün toplam $0{,}933$~pkt/s sunulan yük altında taşmamasıdır.
+  \item \textbf{Gecikme ve Atlama Sayısı:} Sınır düğümlerinin diğer kökün alt ağacına bağlanması yol uzunluğunu hafifçe artırmıştır. \texttt{s2\_sdn}'de ortalama atlama $1{,}29$'dan $1{,}49$'a, uçtan uca gecikme $32$~ms'den $37 \pm 2$~ms'ye yükselmiştir. \texttt{s3\_sdn\_flip:post} penceresinde birden fazla geçiş sonucunda ortalama atlama $1{,}66 \pm 0{,}18$, gecikme $43 \pm 5$~ms olmuştur.
+  \item \textbf{Kontrol Yükü:} Veri içi telemetri ek paket oluşturmadığından kontrol yükü artışı yalnızca \texttt{PIN} komutları (kira yenilemeleri dâhil) ve ebeveyn değişimindeki Trickle sıfırlamalarından kaynaklanır. \texttt{s2\_sdn}'de toplam kontrol yükü $19{,}3$'ten $23{,}8 \pm 1{,}2$~pkt/dk'ya ($+4{,}5$~pkt/dk), \texttt{s3\_sdn\_flip:post}'ta ise $16{,}0$'dan $23{,}9 \pm 0{,}5$~pkt/dk'ya yükselmiştir.
+% DÜZELTME: enerji ölçütü ayırt edicilik notu eklendi; not yok -> radyo hiç kapanmadığından enerji ölçütü yöntemler arasında ayırt edici değildir
+  \item \textbf{Enerji Tüketimi ve Ağ Ömrü:} Cooja'da varsayılan CSMA MAC katmanında radyo görev döngüsü (RDC) uygulanmadığı için tüm düğümlerde radyo dinleme/alma oranı $\%100{,}0$'dır. Bu nedenle en sıcak 1-hop düğümün ortalama gücü tüm senaryolarda $61{,}8 \pm 0{,}0$~mW ve $27\,000$~J pil ile tahmini ağ ömrü $5 \pm 0$~gün (ör. \texttt{s1\_base}: $45\,106 \pm 1069$~mJ; \texttt{s2\_sdn}: $44\,488 \pm 1$~mJ) çıkmaktadır; radyo hiç kapanmadığından enerji ölçütü yöntemler arasında ayırt edici değildir. Düğümler arasındaki gerçek trafik yükü farkı \texttt{TX görev oranı (\%)} metriğinde görünür: \texttt{s3\_base\_flip:post} penceresinde sıcak 1-hop düğümün TX görevi $0{,}173\%$ iken, \texttt{s3\_sdn\_flip:post}'ta sınır geçişleri altındaki aktarıcı düğümde $0{,}356 \pm 0{,}117\%$ düzeyine çıkmıştır.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig_metrics.png}
+\caption{PDR, uçtan uca gecikme, ortalama atlama sayısı, kuyruk kaybı, kontrol yükü, TX görev oranı ve tahmini ağ ömrü.}
+\label{fig:metrics}
+\end{figure}
+
+\subsection{Ek Puan: $R_2$ Kök Arızası Karşılaştırması (\texttt{s4\_base\_kill} vs.\ \texttt{s4\_sdn\_kill})}
+% DÜZELTME: çapraz başvuru için etiket eklendi
+\label{sec:s4kill}
+$t = 400$~s'de $R_2$ kaldırıldığında $x_2 = 0$ olduğundan Jain indeksi her iki yaklaşımda da $0{,}500$'e düşer (Şekil~\ref{fig:jain_time} sağ panel) ve tüm canlı trafik $R_1$'e ($0{,}93\text{--}0{,}94$~pkt/s) yönlenir. Tablo~\ref{tab:run_metrics} ve Şekil~\ref{fig:convergence} şu sonuçları ortaya koymaktadır:
+\begin{itemize}
+% DÜZELTME: S4 PDR kaybı gerekçesi düzeltildi; (yaklaşık 13/14 düğüm payı) -> Düğüm 9 yük payı 0,0333/0,9333 = %3,6, beklenen PDR ≈ %96,4
+  \item \textbf{Geçiş Oranı ve İzole Düğüm:} \texttt{s4\_base\_kill}'de $R_2$'deki 7 düğümün 6'sı ($\%86 \pm 0$), \texttt{s4\_sdn\_kill}'de ise arıza öncesi $R_2$'ye taşınmış düğümlerle birlikte 8--9 düğümün 7--8'i ($\%88 \pm 1$) $R_1$'e ulaşmıştır. Geçemeyen tek düğüm, Bölüm~4.1'de mesafesi ($55{,}00$~m $> 50{,}0$~m) gösterilen topolojik olarak izole Düğüm 9'dur. Bu nedenle erişilebilir düğümlerin $\%100$'ü taşınmış, arıza sonrası PDR her iki yöntemde de $\%96{,}2\text{--}96{,}3$ düzeyinde kalmıştır. Bu kayıp, $R_2$'den başka komşusu olmayan Düğüm 9'un sunulan yükteki payından gelir ($0{,}0333 / 0{,}9333 = \%3{,}6$); beklenen PDR $\approx \%96{,}4$ olup ölçülen $\%96{,}2\text{--}96{,}3$ değerleriyle uyumludur.
+% DÜZELTME: S4 hız iddiası geri çekildi; %35,6 daha hızlı (45\pm10 -> 29\pm4 s) -> tüm-küme yanlı (45,3\pm9,6 vs 29,1\pm4,4 s), ortak 7 düğümde anlamlı fark yok (Wilcoxon p=0,23)
+  \item \textbf{Geçiş Hızı ve Aynı-Küme Karşılaştırması:} Tablo~\ref{tab:run_metrics}'te raporlanan tüm-küme medyan geçiş süreleri ($45{,}3 \pm 9{,}6$~s'ye karşı $29{,}1 \pm 4{,}4$~s) yanlıdır; çünkü SDN'in $R_2$ DODAG'ı, arıza öncesinde $R_1$'den taşınmış ve $R_1$'i doğrudan duyan ek düğümleri (tohum 1 ve 3'te düğüm 13; tohum 2'de düğüm 10 ve 14) içerir ve bu düğümler arıza anında hızla $R_1$'e geri dönerek medyanı aşağı çeker. Her iki yöntemde de arıza öncesi $R_2$ altında bulunan ortak 7 düğüm üzerinde yapılan yansız karşılaştırmada geçen oranı eşittir ($\%85{,}7$'ye karşı $\%85{,}7$), medyan geçiş süresi $45{,}3 \pm 9{,}6$~s'ye karşı $38{,}3 \pm 15{,}3$~s, düğüm başına eşli fark ($\text{SDN} - \text{taban}$) $-0{,}8 \pm 32{,}7$~s (medyan $-11{,}4$~s) ve çift yönlü Wilcoxon işaretli sıra testi sonucu $p = 0{,}23$ ($n = 18$) olup iki yöntem arasında istatistiksel olarak anlamlı bir hız farkı yoktur. Ayrıca \textbf{son geçen düğüm süresi} SDN'de $70 \pm 50$~s (standart RPL'de $55 \pm 14$~s) ile daha yüksek varyans göstermiştir; zira bir tohumda arıza anında kira süresi henüz dolmamış bir pinli düğümün kilidinin düşmesi (en çok $90$~s) son düğümün geçişini geciktirmiştir.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{fig_convergence.png}
+\caption{Dengeye ulaşma süreleri, $R_2$ kök arızasında $R_1$'e geçen düğüm oranı ve son geçen düğüm süresi, ebeveyn değişimleri ve toplam PIN komutu sayısı.}
+\label{fig:convergence}
+\end{figure}
+
+% ============================================================================
+\section{Tartışma Soruları}
+% ============================================================================
+
+\subsection{Yük Dengesi Kazancı ile Artan Yol Uzunluğu/Gecikme Arasındaki Denge}
+Bir sınır düğümünü kendi doğal kökünden (ör. 1 atlama uzaklıktaki $R_1$) diğer DODAG'a (ör. 2 atlama uzaklıktaki $R_2$) taşımak yol uzunluğunu ve uçtan uca gecikmeyi artırır. Bu çalışmada söz konusu ödünleşim karar kuralındaki $\text{skor} = (J_n - J) - \lambda \cdot \Delta\text{ETX}$ fonksiyonu ve $\text{MARGIN} = 0{,}02$ eşiği ile doğrudan yönetilmiştir. Hedef bağlantı mevcut ebeveynden daha yüksek ETX değerine sahipse $\lambda = 0{,}02$ katsayısıyla cezalandırılmakta; yalnızca küresel Jain kazancı bu cezayı ve $0{,}02$ marjını aşan sınır düğümleri taşınmaktadır. Deneysel veriler bu dengenin verimli kurulduğunu göstermektedir: \texttt{s2\_sdn}'de Jain adalet indeksi $+0{,}173$ ($+\%21{,}6$) iyileşirken ortalama atlama yalnızca $+0{,}20$ ($1{,}29 \to 1{,}49$) ve gecikme yalnızca $+5$~ms ($32 \to 37$~ms) artmıştır. Dinamik \texttt{s3\_sdn\_flip:post} penceresinde de $+0{,}181$ Jain artışının bedeli $+0{,}38$ atlama ve $+10$~ms gecikme ile sınırlı kalmış, PDR $\%100{,}0$ korunmuştur.
+
+\subsection{SDN Kontrol Trafiği Hangi Ölçek veya Yoğunlukta Kazancı Ortadan Kaldırır?}
+Tasarımımızda yukarı yönlü izleme verisi 20 baytlık veri içi (in-band) telemetri olduğundan ek paket sayısı sıfırdır; kontrol yükü artışı esas olarak aşağı yönlü \texttt{PIN} komutları (her etkin pinli düğüm için her 30~s'de bir kira yenileme $\approx 2$~pkt/dk) ve geçiş anındaki Trickle DIO sıfırlamalarından gelir. \texttt{s2\_sdn}'de 2 pinli düğümle kontrol yükü $19{,}3 \to 23{,}8$~pkt/dk ($+4{,}5$~pkt/dk), \texttt{s3\_sdn\_flip}'te ise 131,3 toplam \texttt{PIN} komutuyla $16{,}0 \to 23{,}9$~pkt/dk ($+7{,}9$~pkt/dk) olmuştur. Bu maliyetin dengeleme kazancını ortadan kaldırdığı iki sınır rejim vardır:
+\begin{enumerate}
+% DÜZELTME: M>=15--20 eşiği için tahmin ibaresi eklendi; M \gtrsim 15--20 -> M \gtrsim 15--20 (ölçülmemiş bir tahmindir)
+  \item \textbf{Yüksek Ölçek / Sık Değişim Rejimi:} Etkin pinli sınır düğümü sayısı $M$ ve ortalama atlama $\bar{h}$ arttıkça yalnızca kira yenileme trafiği ağ içinde $(M \cdot \bar{h}) / 30$~pkt/s paket iletimi üretir; ayrıca Non-Storing kipte her aşağı yönlü paketin IPv6 Kaynak Yönlendirme Başlığı (SRH) derinlikle büyür. $M \gtrsim 15\text{--}20$ (ölçülmemiş bir tahmindir) sınır düğümünün eşzamanlı pinlendiği veya yük profilinin dakika mertebesinde değişip sık \texttt{rpl\_reset\_dio\_timer()} dalgaları tetiklediği büyük ağlarda, aşağı yönlü \texttt{PIN} ve DIO trafiği CSMA ortam erişiminde veri paketleriyle çarpışarak PDR'yi düşürür ve kazancı siler.
+  \item \textbf{Çok Düşük Veri Yoğunluğu Rejimi:} Veri gönderim aralığı çok seyrekse (ör. 1 paket / 10 dk $= 0{,}1$~pkt/dk), her pinli düğüm için 30~s'de bir gönderilen kira yenileme paketi ($2$~pkt/dk) taşınan veri trafiğinin 20 katına çıkarak enerji ve bant genişliği açısından net zarar oluşturur. Bu rejimde kira süresi \texttt{HOLD} veri periyoduna orantılı uzatılmalıdır.
+\end{enumerate}
+
+\subsection{Merkezi Denetleyicinin Arızalanması Durumunda Ağ Davranışı}
+Merkezi denetleyicinin çökmesi veya köklerle seri/kontrol bağlantısının kesilmesi durumunda ağın kalıcı olarak kilitli (stale) rotalarda kalmaması kritik önemdedir. Tasarımımız bu riski \textbf{yumuşak durumlu (soft-state) kira mekanizması} ile çözer: Her pin komutu düğümde yalnızca $\text{HOLD} = 90$~s geçerlidir ve denetleyicinin periyodik yenilemesine bağlıdır. Denetleyici devre dışı kaldığında yenileme komutları kesilir; en geç 90~s sonunda \texttt{sdn\_pin\_active()} fonksiyonu kendiliğinden \texttt{0} döndürür ve düğümler hiçbir dış müdahale gerekmeden, bağlantı kopması yaşamadan standart dağıtık RPL (MRHOF) seçimine yumuşak biçimde geri döner. Bu yaklaşım, sabit (hard-state) pinlemeye kıyasla denetleyici arızasında ağın sürekliliğini garanti eder.
+
+\subsection{Yük-Duyarlı Dağıtık Amaç Fonksiyonu ile Merkezi SDN Yaklaşımının Karşılaştırılması}
+Tablo~\ref{tab:dist_vs_sdn}, iki yaklaşımın temel mühendislik ödünleşimlerini karşılaştırmaktadır.
+
+\begin{table}[H]
+\centering
+\caption{Yük-duyarlı dağıtık amaç fonksiyonu (OF) ile merkezi SDN denetleyici yaklaşımının karşılaştırması.}
+\label{tab:dist_vs_sdn}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}l X X@{}}
+\toprule
+\textbf{Ölçüt} & \textbf{Yük-Duyarlı Dağıtık OF (RPL içi)} & \textbf{Merkezi SDN Denetleyici (Bu Çalışma)} \\
+\midrule
+Görünürlük & Yalnızca yerel komşu kuyruğu/yükü veya DIO ile yavaş yayılan kök metriği görünür; iki kök arası küresel Jain optimizasyonu güçtür. & İki kökün anlık yükü, tüm alt ağaç hacimleri ve çapraz DODAG adayları tek noktadan görülür; doğrudan $J \to 1$ hedeflenir. \\
+Kararlılık ve Salınım & Yük metriği DIO ile yayıldığında gecikmeli geri bildirim nedeniyle tüm sınır düğümleri aynı anda yer değiştirebilir (sürü salınımı). & Periyot başına $K=1$ bütçe, \texttt{SETTLE} ve alt ağaç \texttt{COOLDOWN} ile deterministik ve salınımsız yakınsama sağlanır. \\
+Arıza Dayanıklılığı & Tek arıza noktası (SPOF) yoktur; tamamen dağıtık çalışır. & Denetleyici arızası riski vardır; bu çalışmada 90~s yumuşak durumlu kira ile standart RPL'ye güvenli dönüş sağlanmıştır. \\
+Kontrol Yükü ve Karmaşıklık & Ek aşağı yönlü komut gerekmez ancak değişen yük metrikleri Trickle zamanlayıcısını sık sıfırlayarak DIO trafiğini artırabilir. & Aşağı yönlü \texttt{PIN} ve kira yenileme trafiği üretir; buna karşın düğüm tarafındaki çekirdek yaması çok küçüktür (3 dosya). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% DÜZELTME: tıkanık rejim analizi, DNH-SDN ve tab:congested eklendi; yok -> yeni \subsection ve tablo (diz noktası yazımı ve Bölüm 5.3 -> \ref{sec:s4kill} Claude düzeltmesi)
+\subsection{Tıkanık Rejim ve Zarar Vermeme (Do-No-Harm) Kuralı}
+% DÜZELTME: K=50 Jain-SDN değerleri 6 seed'e güncellendi (80,7/3301/7810 -> 84,0/3025/6785); %19 iletim artışının seed 1-3 analizinden geldiği belirtildi
+Hafif yük ($K=1$, $0{,}93$~pkt/s) altında kuyruk taşması oluşmadığından yalnızca Jain adalet indeksini eniyileyen temel denetleyici (Jain-SDN) PDR'yi $\%100{,}0$ korur. Ancak trafik hızı yük çarpanı $K$ ile tarandığında $K = 50$ ($47$~pkt/s) düzeyinde belirgin bir tıkanıklık diz noktası (knee) ortaya çıkar. Bu noktada Jain-SDN, kök yüklerini eşitlemeye çalışırken ağ başarımını belirgin biçimde bozar: taban çizgiye kıyasla PDR $\%96{,}2$'den $\%84{,}0$'a düşer, ortalama gecikme $1326$~ms'den $3025$~ms'ye ve CSMA kuyruk kaybı $2337$'den $6785$ pakete çıkar (6 seed, tümü $p<0{,}01$) (Tablo~\ref{tab:congested}). Kök-neden analizinde darboğazın $R_1$ tarafındaki röle düğüm 7 olduğu ve 2 atlamalı taşımaların ağdaki toplam iletim sayısını $\%19$ artırdığı görülmüştür (seed 1--3 düğüm düzeyi analizi). Girişim menzili $100$~m'den $50$~m'ye düşürüldüğünde söz konusu zarar ortadan kalkar ($K=50$'de taban PDR $\%99{,}6 \pm 0{,}3$, Jain-SDN PDR $\%99{,}3 \pm 0{,}0$, $p = 0{,}26$; gecikme $88 \pm 10$~ms'ye karşı $100 \pm 10$~ms); dolayısıyla tıkanık rejimdeki başarım kaybının temel nedeni paylaşılan kablosuz hava süresidir (airtime).
+
+Bu sorunu gidermek için darboğaz-duyarlı karar kuralı ile bir zarar vermeme (Do-No-Harm, DNH-SDN) mekanizması geliştirilmiştir. Bir düğüm, kuyruk kaybı hızı $> 0{,}2$~pkt/s (\texttt{DR\_TH}) veya ortalama kuyruk doluluğu $> 8$ paket (\texttt{Q\_TH}) olduğunda sıcak düğüm sayılır; denetleyici bu durumda ek hava süresi cezalı aynı-DODAG veya karşı-DODAG taşıma adaylarını değerlendirir. Zarar vermeme kuralı kapsamında, bir taşıma sonrasında hedef düğüm ısınırsa ve toplam kuyruk kaybı azalmadıysa ya da $90$~s sonunda toplam kuyruk kaybı $\%10$'dan fazla artmışsa hamle geri alınır, ilgili hedef kara listeye alınır ve $2$ zararlı hamleden sonra yeni taşıma durdurulur. Jain tabanlı dengeleme taşımaları yalnızca $120$~s boyunca sıcak nokta gözlenmeyen kararlı dönemlerden sonra etkinleşir ve aynı geri alma değerlendirmesine tabidir. DNH-SDN, hafif yükte ($K=1$) sıcak nokta hiç oluşmadığından Jain-SDN ile sayısal olarak özdeştir; tıkanık rejimde ise $K=50$'de PDR $\%96{,}5 \pm 1{,}9$ (taban $\%96{,}2 \pm 1{,}3$, $p = 0{,}74$) ve $K=60$'ta $\%82{,}9 \pm 6{,}8$'e karşı $\%83{,}3 \pm 4{,}2$ ($p = 0{,}90$) ile taban çizgi başarımını korur.
+
+\textbf{Sınırlılık ve Eşik Ablasyonu:} $K=45$ ($42$~pkt/s) geçiş yükünde DNH-SDN'nin PDR'si $\%97{,}7 \pm 1{,}6$ (taban $\%99{,}3 \pm 0{,}8$, $p = 0{,}06$) ve gecikmesi $672 \pm 323$~ms (taban $286 \pm 163$~ms, $p = 0{,}03$) düzeyindedir; bu artık maliyet, geri alınan deneme hamlelerinin geçici etkisinden kaynaklanır. Sıcak nokta eşiği ablasyonunda \texttt{DR\_TH} değerinin $0{,}2$, $0{,}5$ ve $1{,}0$~pkt/s olarak değiştirilmesi bu maliyeti gidermemektedir ($K=45$'te PDR sırasıyla $\%97{,}7$, $\%97{,}2$, $\%98{,}1$; gecikme $672$, $763$, $607$~ms); kuyruk eşiği koşulunun (\texttt{Q\_TH}) kapatılması ise başarımı daha da kötüleştirmektedir ($K=45$'te PDR $\%95{,}7 \pm 1{,}8$, gecikme $927 \pm 407$~ms, kuyruk kaybı $2066 \pm 1126$).
+
+\begin{table}[H]
+\centering
+\caption{Tıkanık rejimde ($\text{INT} = 100$~m) yük çarpanına ($K$) göre taban çizgi, Jain-SDN ve DNH-SDN başarım karşılaştırması (ortalama $\pm$ standart sapma).}
+\label{tab:congested}
+\scriptsize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+\textbf{Yük} & \textbf{Denetleyici} & \textbf{$n$} & \textbf{PDR (\%)} & \textbf{Gecikme (ms)} & \textbf{Kuyruk Kaybı} \\
+\midrule
+$K=45$ ($42$~pkt/s) & Taban    & 6 & $99{,}3 \pm 0{,}8$ & $286 \pm 163$   & $865 \pm 361$ \\
+% DÜZELTME: Jain-SDN tıkanık değerleri 6 seed (3 seed: 92,2±4,0 / 1792±253 / 3345±2270)
+$K=45$ ($42$~pkt/s) & Jain-SDN & 6 & $91{,}8 \pm 3{,}0$ & $1963 \pm 325$  & $3724 \pm 1674$ \\
+$K=45$ ($42$~pkt/s) & DNH-SDN  & 6 & $97{,}7 \pm 1{,}6$ & $672 \pm 323$   & $1423 \pm 1168$ \\
+\midrule
+$K=50$ ($47$~pkt/s) & Taban    & 6 & $96{,}2 \pm 1{,}3$ & $1326 \pm 251$  & $2337 \pm 699$ \\
+% DÜZELTME: Jain-SDN tıkanık değerleri 6 seed (3 seed: 80,7±3,4 / 3301±707 / 7810±894)
+$K=50$ ($47$~pkt/s) & Jain-SDN & 6 & $84{,}0 \pm 4{,}7$ & $3025 \pm 756$  & $6785 \pm 1779$ \\
+$K=50$ ($47$~pkt/s) & DNH-SDN  & 6 & $96{,}5 \pm 1{,}9$ & $1269 \pm 175$  & $1756 \pm 1054$ \\
+\midrule
+$K=60$ ($56$~pkt/s) & Taban    & 6 & $83{,}3 \pm 4{,}2$ & $2396 \pm 623$  & $6934 \pm 1534$ \\
+% DÜZELTME: Jain-SDN tıkanık değerleri 6 seed (3 seed: 73,9±1,4 / 4033±1345 / 11533±2048)
+$K=60$ ($56$~pkt/s) & Jain-SDN & 6 & $75{,}3 \pm 1{,}8$ & $4093 \pm 1020$ & $10153 \pm 2046$ \\
+$K=60$ ($56$~pkt/s) & DNH-SDN  & 6 & $82{,}9 \pm 6{,}8$ & $2521 \pm 277$  & $7106 \pm 3051$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% DÜZELTME: nedensellik deneyi eklendi (INT=50 m, K=80, 10 tohum; DNH parametreleri INT=100 m'deki varsayılanlar, yeniden ayarlanmadı); yok -> yeni paragraf ve tab:causal
+\textbf{Nedensellik Deneyi (Ayrık Girişim, $\text{INT}=50$~m):} Jain-SDN zararının paylaşılan hava süresinden kaynaklanıp kaynaklanmadığını sınamak için girişim menzili $50$~m'ye indirilmiş ve taban çizgi PDR'si $\%85$--$90$ bandına düşene kadar yük artırılmıştır ($400$~s ön taramada $K=60$: $\%100{,}0$, $K=80$: $\%86{,}7$, $K=100$: $\%81{,}6$, $K=120$: $\%73{,}0$). Seçilen $K=80$ ($75$~pkt/s) noktasında üç yöntem 10 tohumla karşılaştırılmıştır (Tablo~\ref{tab:causal}). Aşırı uyumu önlemek için DNH-SDN'nin tüm parametreleri $\text{INT}=100$~m deneylerindeki varsayılan değerlerinde tutulmuş ve başarı ölçütü sonuçlardan önce ``PDR ve gecikmede taban çizgiden anlamlı biçimde kötü olmamak'' olarak belirlenmiştir. Bulgular şöyledir: (i) Jain-SDN kökleri dengelemesine karşın ($J$: $0{,}870 \rightarrow 0{,}969$) artık anlamlı zarar vermemektedir (PDR $\%87{,}8$'e karşı $\%88{,}5$, $p=0{,}38$); bu, $\text{INT}=100$~m'deki $8$--$12$ puanlık kaybın girişim bağlaşımından kaynaklandığını doğrular. Ancak Jain-SDN ayrık girişimde de PDR'yi artıramamaktadır: taşıdığı düğümler (çoğunlukla 13) darboğaz rölesi 7'nin alt ağacında değildir; dolayısıyla kök yükü dengesi ile ağ başarımı ayrı hedeflerdir. (ii) DNH-SDN, PDR'yi $\%88{,}5 \pm 1{,}8$'den $\%91{,}0 \pm 1{,}4$'e ($p=0{,}003$) yükseltmiş ve kuyruk kaybını $\%27$ azaltmıştır ($p=0{,}002$); ancak ortalama gecikme $1521$~ms'den $1856$~ms'ye ($\%22$, $p=0{,}012$) artmış, kontrol yükü $\%24$ yükselmiştir. Önceden belirlenen ölçüt gecikmede sağlanmamıştır (6 tohumda bu artış anlamlı değildi, $p=0{,}18$). Düğüm düzeyindeki ayrıştırma, gecikme artışının teslim edilen paket karışımından kaynaklanmadığını (taban çizginin düğüm ağırlıklarıyla yeniden ağırlıklandırılmış DNH gecikmesi $1810$~ms) ve DNH'nin tıkanıklığı $R_1$ ağacı içinde yeniden dağıttığını göstermektedir: röle 7'nin teslimi $\%24$ artıp gecikmesi $1770$~ms azalırken, aynı-DODAG taşımalarının hedefi olan 8 ve 14'ün teslimi $\%9$ ve $\%7$ düşmüş, gecikmeleri $2220$ ve $1468$~ms artmıştır. Bu nedenle DNH-SDN'nin ayrık girişimdeki etkisi kesin bir iyileşme değil, PDR ile gecikme arasında bir ödünleşim olarak yorumlanmalıdır.
+
+\begin{table}[H]
+\centering
+\caption{Nedensellik deneyi: $\text{INT}=50$~m, $K=80$ ($75$~pkt/s), 10 tohum (ortalama $\pm$ standart sapma; $p$: taban çizgiye göre Welch $t$-testi).}
+\label{tab:causal}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Denetleyici} & \textbf{PDR (\%)} & \textbf{Gecikme (ms)} & \textbf{Kuyruk Kaybı} & \textbf{Kontrol (pkt/dk)} & \textbf{Jain} \\
+\midrule
+Taban    & $88{,}5 \pm 1{,}8$ & $1521 \pm 320$ & $8250 \pm 1596$ & $20{,}4 \pm 1{,}3$ & $0{,}870 \pm 0{,}036$ \\
+Jain-SDN & $87{,}8 \pm 2{,}1$ ($p=0{,}38$) & $1603 \pm 680$ ($p=0{,}74$) & $9776 \pm 2357$ ($p=0{,}11$) & $22{,}8 \pm 2{,}0$ ($p=0{,}005$) & $0{,}969 \pm 0{,}015$ \\
+DNH-SDN  & $91{,}0 \pm 1{,}4$ ($p=0{,}003$) & $1856 \pm 180$ ($p=0{,}012$) & $6033 \pm 752$ ($p=0{,}002$) & $25{,}2 \pm 1{,}3$ ($p<0{,}001$) & $0{,}856 \pm 0{,}036$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Sonuç ve Yeniden Üretilebilirlik}
+% ============================================================================
+
+% DÜZELTME: sonuçta S4 hız iddiası geri çekildi; medyan geçiş süresi %35,6 kısalmıştır -> ortak 7 düğümde anlamlı fark gözlenmemiştir (Wilcoxon p=0,23)
+Bu çalışmada iki köklü bir RPL/6LoWPAN ağı için Contiki-NG \texttt{rpl-classic} tabanlı, minimum çekirdek değişiklikli ve yumuşak durumlu kiraya dayalı bir SDN yük dengeleme mimarisi gerçeklenmiştir. Cooja üzerinde 3 farklı tohumla yürütülen 18 simülasyon sonucunda SDN denetleyicisi; statik 3:1 dengesizlikte Jain adalet indeksini $0{,}801$'den $0{,}974$'e, dinamik yük tersine çevirme sonrasında ise $0{,}808$'den $0{,}989$'a yükseltmiş ve $\%100{,}0$ PDR değerini korumuştur. $R_2$ kök arızası senaryosunda ise erişilebilir düğümlerin tamamı $R_1$'e taşınmış; ortak 7 düğüm üzerinde standart RPL ile SDN arasında geçiş oranı ($\%85{,}7$'ye karşı $\%85{,}7$) veya geçiş süresi (Wilcoxon $p = 0{,}23$, $n = 18$) bakımından istatistiksel olarak anlamlı bir fark gözlenmemiştir.
+
+% DÜZELTME: sonuca tıkanık rejim özeti eklendi; yok -> Jain-SDN zararı ve DNH-SDN sonucu (final_summary.md, 6 seed)
+% DÜZELTME: nedensellik sonucu (INT=50 m, K=80, 10 tohum) sonuca eklendi; 'zararın ortadan kalkması' cümlesi somut değerlerle güncellendi, DNH PDR/gecikme ödünleşimi eklendi
+Trafik yükü $K$ çarpanıyla artırılıp ağ tıkanık rejime ($K=45$--$60$, $42$--$56$~pkt/s) sokulduğunda yalnızca kök yüklerini eşitleyen Jain-SDN, adaleti artırmasına karşın başarımı belirgin biçimde düşürmüştür: $K=50$'de PDR $\%96{,}2 \pm 1{,}3$'ten $\%84{,}0 \pm 4{,}7$'ye inmiş, gecikme $1326$~ms'den $3025$~ms'ye çıkmıştır; $K=45$--$60$ aralığında PDR kaybı $8$--$12$ puandır (6 tohum, $p<0{,}01$). Girişim menzili $50$~m'ye düşürülüp aynı tıkanıklık düzeyi daha yüksek yükte ($K=80$) yeniden oluşturulduğunda Jain-SDN'nin zararı ortadan kalkmaktadır ($\%87{,}8$'e karşı $\%88{,}5$, $p=0{,}38$, 10 tohum); bu, zararın nedeninin ek atlamaların paylaşılan hava süresindeki maliyeti olduğunu göstermektedir. Ayrık girişimde de Jain-SDN PDR'yi artıramamış, yani kök yükü dengesi tek başına ağ başarımını iyileştirmemiştir. Bu nedenle sıcak röleleri telemetriden saptayan, ek hava süresini cezalandıran ve zararlı hamleleri geri alıp duran zarar vermeme (DNH) kuralı geliştirilmiştir. DNH-SDN, hafif yükte Jain-SDN ile sayısal olarak özdeş davranarak adalet kazanımını ($J$: $0{,}801 \rightarrow 0{,}974$) korumuş; tıkanık rejimde ise PDR ve gecikmeyi taban çizgi düzeyinde tutmuştur ($K=50$: PDR $\%96{,}5 \pm 1{,}9$, $p=0{,}74$; $K=60$: $\%82{,}9$'a karşı $\%83{,}3$, $p=0{,}90$). Diz noktasının hemen altında ($K=45$) ise deneme hamlelerinden kaynaklanan küçük bir maliyet sürmektedir (PDR $\%97{,}7$'ye karşı $\%99{,}3$, $p=0{,}06$; gecikme $672$~ms'ye karşı $286$~ms). Aynı parametrelerle yeniden ayarlama yapılmadan ayrık girişimde çalıştırılan DNH-SDN ise PDR'yi $\%88{,}5$'ten $\%91{,}0$'a ($p=0{,}003$) yükseltmiş, ancak tıkanıklığı $R_1$ ağacı içinde yeniden dağıttığından ortalama gecikmeyi $\%22$ ($p=0{,}012$) artırmıştır; bu ödünleşim, gelecekte gecikme kısıtlı bir hedef fonksiyonu gerektirmektedir. Dolayısıyla bu topolojide SDN destekli DODAG'lar arası taşıma, tıkanıklık altında kapasite yaratamamakta; denetleyicinin temel katkısı hafif yükte adaleti artırmak, tıkanıklıkta ise zarar vermemektir.
+
+% DÜZELTME: yeniden üretilebilirlik özetine tıkanık rejim komutları eklendi
+\textbf{Derleme ve Çalıştırma Özeti:} Teslim arşivindeki \texttt{contiki-classic-sdn.patch} yaması Contiki-NG (\texttt{c02eedae}) kök dizininde \texttt{git apply} ile uygulanır; \texttt{src/} içinde \texttt{make TARGET=cooja udp-client.cooja udp-server.cooja} ile firmware derlenir. Tüm senaryolar \texttt{scripts/run\_all.sh 1 2 3} ile GUI'siz Cooja üzerinde çalıştırılır ve \texttt{scripts/analyze.py} betiği ile bu rapordaki tüm CSV, tablo ve PNG grafikleri yeniden üretilir. Tıkanık rejim için \texttt{scripts/make\_regime.sh K} ile $K$ katı hızlı firmware üretilir; koşular \texttt{ONLY=s2\_sdn TAG=x50dnh3 MS\_ARGS="--src src\_x50 --tag x50dnh3 --set POLICY=bn" scripts/run\_all.sh 1 2 3 4 5 6} biçiminde başlatılır ve özet tablolar \texttt{scripts/final\_table.py} ile üretilir.
+
+\end{document}

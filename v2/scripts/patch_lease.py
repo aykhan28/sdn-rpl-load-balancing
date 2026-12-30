@@ -1,5 +1,5 @@
 import os
-p = os.path.expanduser("~/sdn-rpl/v2/scripts/make_scenarios.py")
+p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_scenarios.py")
 s = open(p).read()
 def rep(old, new):
     global s

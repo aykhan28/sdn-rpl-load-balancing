@@ -1,5 +1,5 @@
 import os
-p = os.path.expanduser("~/sdn-rpl/v2/scripts/analyze.py")
+p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "analyze.py")
 s = open(p).read()
 def rep(old, new):
     global s

@@ -6,7 +6,7 @@ import argparse, csv, glob, math, os, re
 from collections import defaultdict
 from statistics import mean, stdev
 
-HOME = os.path.expanduser("~")
+V2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NAN = float("nan")
 
 def tsec(s):
@@ -83,10 +83,10 @@ COLS = [("sunulan", "sunulan pkt/s", 2), ("alinan", "alinan pkt/s", 2), ("PDR", 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--logs", default=HOME + "/sdn-rpl/v2/results/logs")
+    ap.add_argument("--logs", default=V2 + "/results/logs")
     ap.add_argument("--glob", default="s1_base_x*_s*.log")
     ap.add_argument("--t0", type=float, default=150.0)
-    ap.add_argument("--out", default=HOME + "/sdn-rpl/v2/results/analysis")
+    ap.add_argument("--out", default=V2 + "/results/analysis")
     a = ap.parse_args()
     groups = defaultdict(list)
     for f in sorted(glob.glob(os.path.join(a.logs, a.glob))):

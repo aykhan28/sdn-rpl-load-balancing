@@ -9,7 +9,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-HOME = os.path.expanduser("~")
+V2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Enerji modeli (CC2420 + MSP430 veri sayfasi degerleri varsayimi; raporda kaynak goster)
 V, I_CPU, I_TX, I_RX = 3.0, 1.8e-3, 17.4e-3, 18.8e-3     # volt, amper
 BATT_J = 2500e-3 * 3600 * V                               # 2xAA ~2500 mAh @ 3 V -> joule
@@ -215,8 +215,8 @@ def fmt(m, s, n, nd, N):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--logs", default=HOME + "/sdn-rpl/v2/results/logs")
-    ap.add_argument("--out", default=HOME + "/sdn-rpl/v2/results/analysis")
+    ap.add_argument("--logs", default=V2 + "/results/logs")
+    ap.add_argument("--out", default=V2 + "/results/analysis")
     ap.add_argument("--all", action="store_true", help="etiketli/diger senaryo adlarini da dahil et")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)

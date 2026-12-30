@@ -7,7 +7,7 @@ import csv, os
 from statistics import mean, stdev
 from scipy import stats
 
-V2 = os.path.expanduser("~/sdn-rpl/v2")
+V2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PS = V2 + "/results/analysis_x/per_seed.csv"
 OUT = V2 + "/results/analysis/final_summary.md"
 

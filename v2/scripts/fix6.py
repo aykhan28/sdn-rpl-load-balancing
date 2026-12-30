@@ -27,7 +27,7 @@ try:
 except ImportError:
     scipy_wilcoxon = None
 
-HOME = os.path.expanduser("~")
+V2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WARMUP = 150.0
 W_WIN = 30.0
 W_STEP = 5.0
@@ -488,8 +488,8 @@ def analyze_conv(logs_dir, scenarios):
 
 def main():
     ap = argparse.ArgumentParser(description="S4 ortak dugum kiyaslamasi ve ince yakinsama suresi analizi.")
-    ap.add_argument("--logs", default=HOME + "/sdn-rpl/v2/results/logs", help="log dizini")
-    ap.add_argument("--out", default=HOME + "/sdn-rpl/v2/results/analysis", help="cikti dizini")
+    ap.add_argument("--logs", default=V2 + "/results/logs", help="log dizini")
+    ap.add_argument("--out", default=V2 + "/results/analysis", help="cikti dizini")
     ap.add_argument("--s4", nargs=2, default=["s4_base_kill", "s4_sdn_kill"], metavar=("BASE", "SDN"),
                     help="S4 kiyaslama cifti (varsayilan: s4_base_kill s4_sdn_kill)")
     ap.add_argument("--conv", nargs="*", default=[], metavar="AD",

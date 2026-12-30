@@ -16,7 +16,8 @@ without PDR loss.
 │   ├── src_x<K>/                   # Traffic-scaled firmware variants (congested regime)
 │   ├── sims/                       # Cooja .csc templates and generated scenarios
 │   ├── scripts/                    # Controller generator, batch runner, analysis
-│   ├── results/analysis*/          # Summary tables (CSV/MD) and figures (PNG)
+│   ├── results/legacy-2026-12/     # Assignment 1 results: summary tables (CSV/MD), figures (PNG)
+│   ├── results/analysis*/          # Output of new analysis runs
 │   └── README.md                   # Build and run instructions
 ├── src/, sims/, scripts/       # First prototype (v1), kept for reference
 ├── contiki-sdn.patch           # v1 kernel patch
@@ -30,15 +31,26 @@ Contiki-NG itself is not vendored: only the patch is tracked. Simulation logs
 ## Quick start
 
 ```bash
-git clone https://github.com/contiki-ng/contiki-ng.git ~/contiki-ng
-cd ~/contiki-ng && git checkout c02eedae && git submodule update --init --recursive
-git apply ~/sdn-rpl/v2/contiki-classic-sdn.patch
+# Run from the repository root
+git clone https://github.com/contiki-ng/contiki-ng.git third_party/contiki-ng
+git -C third_party/contiki-ng checkout c02eedae
+git -C third_party/contiki-ng submodule update --init --recursive --jobs 8
+git -C third_party/contiki-ng apply ../../v2/contiki-classic-sdn.patch
 
-cd ~/sdn-rpl/v2/src && make TARGET=cooja udp-client.cooja udp-server.cooja
-cd ~/sdn-rpl/v2 && scripts/run_all.sh 1 2 3 && python3 scripts/analyze.py
+python3 -m venv .venv && .venv/bin/pip install matplotlib scipy
+
+make -C v2/src TARGET=cooja udp-client.cooja udp-server.cooja
+v2/scripts/run_all.sh 1 2 3 && .venv/bin/python v2/scripts/analyze.py
 ```
 
-The scripts and generated `.csc` files expect the repository at `~/sdn-rpl`.
+The scripts locate the repository from their own path and always use
+`third_party/contiki-ng`. Generated `.csc` files embed an absolute log path, so
+regenerate them (the runner does this) after moving the repository.
+
+Results produced before 2026-12-30 (Assignment 1) were moved unchanged to
+`v2/results/legacy-2026-12/`; new runs write to `v2/results/logs/` and
+`v2/results/analysis/`.
+
 See [`v2/README.md`](v2/README.md) for the full build, scenario and analysis steps.
 
 ## Submission archive

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Mevcut bir Cooja .csc dosyasini Odev 1 duzenegine uyarlar.
-  - mote tiplerini ~/sdn-rpl/v2/src (udp-server.c / udp-client.c) kaynaklarina baglar
+  - mote tiplerini v2/src (udp-server.c / udp-client.c) kaynaklarina baglar
   - ID 1,2 -> kok (udp-server), digerleri -> istemci (udp-client)
   - eski Script Runner'lari siler, log yazan yeni Script Runner ekler
   - konumlardan statik analiz: hangi dugum hangi koke, kimler iki koku birden duyuyor
@@ -12,10 +12,10 @@ import argparse, heapq, math, os
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape
 
-HOME = os.path.expanduser("~")
-SRC = HOME + "/sdn-rpl/v2/src"
-SIMS = HOME + "/sdn-rpl/v2/sims"
-LOGS = HOME + "/sdn-rpl/v2/results/logs"
+V2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = "[CONFIG_DIR]/../src"  # Cooja portable path, relative to v2/sims
+SIMS = V2 + "/sims"
+LOGS = V2 + "/results/logs"
 
 def script(duration_s, logfile):
     return f"""var out = new java.io.BufferedWriter(new java.io.FileWriter("{logfile}"));

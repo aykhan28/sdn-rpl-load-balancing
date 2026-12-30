@@ -2,16 +2,16 @@
 """SDN denetleyicili (Cooja Script Runner) senaryo dosyalari uretir.
 Sablon: convert_csc.py ile uretilmis .csc (ID 1,2 = kok). Her (senaryo, seed) icin bir .csc yazar.
 Ornek:
-  python3 make_scenarios.py ~/sdn-rpl/v2/sims/tr_tpl.csc --seeds 1 2 3
-  python3 make_scenarios.py ~/sdn-rpl/v2/sims/tr_tpl.csc --seeds 1 --only s2_sdn --set J_TH=0.85 K=2 --tag k2
+  python3 make_scenarios.py v2/sims/tr_tpl.csc --seeds 1 2 3
+  python3 make_scenarios.py v2/sims/tr_tpl.csc --seeds 1 --only s2_sdn --set J_TH=0.85 K=2 --tag k2
 """
 import argparse, json, os
 import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape
 
-HOME = os.path.expanduser("~")
-SIMS = HOME + "/sdn-rpl/v2/sims"
-LOGS = HOME + "/sdn-rpl/v2/results/logs"
+V2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SIMS = V2 + "/sims"
+LOGS = V2 + "/results/logs"
 
 # (SDN, FLIP_AT, KILL_AT, sure)
 SCEN = {
@@ -381,7 +381,7 @@ def main():
     ap.add_argument("--kill-at", type=int, default=None)
     ap.add_argument("--set", nargs="*", default=[], help="parametre=deger (EPOCH, J_TH, MARGIN, K, COOLDOWN, ...)")
     ap.add_argument("--tag", default="", help="dosya adina eklenir")
-    ap.add_argument("--src", default=None, help="mote kaynak klasoru (or. ~/sdn-rpl/v2/src_x50); varsayilan: sablondaki")
+    ap.add_argument("--src", default=None, help="mote kaynak klasoru (or. v2/src_x50); varsayilan: sablondaki")
     ap.add_argument("--dump-js", action="store_true", help="yalnizca JS'i yazdir (ilk senaryo)")
     a = ap.parse_args()
 
@@ -416,7 +416,7 @@ def main():
             sim.find("title").text = base
             if a.src:
                 for mt in sim.findall("motetype"):
-                    mt.find("source").text = os.path.expanduser(a.src).rstrip("/") + "/" + os.path.basename(mt.find("source").text)
+                    mt.find("source").text = os.path.abspath(os.path.expanduser(a.src)) + "/" + os.path.basename(mt.find("source").text)
             for p in list(root.findall("plugin")):
                 if (p.text or "").strip().endswith("ScriptRunner"):
                     root.remove(p)

@@ -17,7 +17,7 @@
     <motetype>
       org.contikios.cooja.contikimote.ContikiMoteType
       <description>SDN server (v2)</description>
-      <source>/home/ayhan/sdn-rpl/v2/src/udp-server.c</source>
+      <source>[CONFIG_DIR]/../src/udp-server.c</source>
       <commands>$(MAKE) -j$(CPUS) udp-server.cooja TARGET=cooja</commands>
       <moteinterface>org.contikios.cooja.interfaces.Position</moteinterface>
       <moteinterface>org.contikios.cooja.interfaces.Battery</moteinterface>
@@ -59,7 +59,7 @@
     <motetype>
       org.contikios.cooja.contikimote.ContikiMoteType
       <description>SDN client (v2)</description>
-      <source>/home/ayhan/sdn-rpl/v2/src/udp-client.c</source>
+      <source>[CONFIG_DIR]/../src/udp-client.c</source>
       <commands>$(MAKE) -j$(CPUS) udp-client.cooja TARGET=cooja</commands>
       <moteinterface>org.contikios.cooja.interfaces.Position</moteinterface>
       <moteinterface>org.contikios.cooja.interfaces.Battery</moteinterface>

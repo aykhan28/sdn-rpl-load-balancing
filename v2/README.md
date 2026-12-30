@@ -33,38 +33,46 @@ in high-load regimes.
 ## Build
 
 ```bash
-# 1. Patch Contiki-NG
-cd ~/contiki-ng
-git checkout c02eedae
-git apply /path/to/contiki-classic-sdn.patch
+# All commands run from the repository root.
+# 1. Clone and patch Contiki-NG under third_party/ (git-ignored)
+git clone https://github.com/contiki-ng/contiki-ng.git third_party/contiki-ng
+git -C third_party/contiki-ng checkout c02eedae
+git -C third_party/contiki-ng submodule update --init --recursive --jobs 8
+git -C third_party/contiki-ng apply ../../v2/contiki-classic-sdn.patch
 
-# 2. Build the firmware (CONTIKI defaults to ~/contiki-ng; override if needed)
-cd /path/to/src
-make TARGET=cooja CONTIKI=$HOME/contiki-ng udp-client.cooja udp-server.cooja
+# 2. Python dependencies
+python3 -m venv .venv && .venv/bin/pip install matplotlib scipy
+
+# 3. Build the firmware (CONTIKI defaults to third_party/contiki-ng)
+make -C v2/src TARGET=cooja udp-client.cooja udp-server.cooja
 ```
 
 ## Run
 
-The scripts and generated `.csc` files assume the project lives at `~/sdn-rpl/v2`
-(Cooja resolves firmware sources by absolute path). Copy or symlink it there, or
-regenerate the scenarios with `--src`.
+The scripts derive all paths from their own location and always use
+`third_party/contiki-ng`. The templates reference the firmware relative to the `.csc`
+file, but generated scenarios embed an absolute log path (and an absolute source path
+when `--src` is used), so regenerate them after moving the repository.
 
 ```bash
 # Generate scenarios (controller JS embedded) and run them headless, seeds 1-3
-CNG_PATH=$HOME/contiki-ng scripts/run_all.sh 1 2 3
+v2/scripts/run_all.sh 1 2 3
 
 # Single scenario in the Cooja GUI
-cd $HOME/contiki-ng/tools/cooja && ./gradlew run --args="$HOME/sdn-rpl/v2/sims/s2_sdn_s1.csc"
+(R=$PWD; cd third_party/contiki-ng/tools/cooja && ./gradlew run --args="--contiki=$R/third_party/contiki-ng $R/v2/sims/s2_sdn_s1.csc")
 
-# Analysis: tables (CSV/MD) and figures (PNG) -> results/analysis/
-python3 scripts/analyze.py
-python3 scripts/fix6.py
+# Analysis: tables (CSV/MD) and figures (PNG) -> v2/results/analysis/
+.venv/bin/python v2/scripts/analyze.py
+.venv/bin/python v2/scripts/fix6.py
 
 # Congested regime (traffic x K), e.g. K = 50 with the DNH policy, 6 seeds
-scripts/make_regime.sh 50
-ONLY=s2_sdn TAG=x50dnh3 MS_ARGS="--src src_x50 --tag x50dnh3 --set POLICY=bn" scripts/run_all.sh 1 2 3 4 5 6
-python3 scripts/final_table.py
+v2/scripts/make_regime.sh 50
+ONLY=s2_sdn TAG=x50dnh3 MS_ARGS="--src v2/src_x50 --tag x50dnh3 --set POLICY=bn" v2/scripts/run_all.sh 1 2 3 4 5 6
+.venv/bin/python v2/scripts/final_table.py
 ```
+
+Results from Assignment 1 (before 2026-12-30) are kept unchanged in `results/legacy-2026-12/`.
+To re-analyze those logs, pass `--logs v2/results/legacy-2026-12/logs` and a separate `--out` directory.
 
 ## Scenarios
 

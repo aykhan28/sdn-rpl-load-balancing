@@ -5,11 +5,14 @@
 #           TMO=1800 STALL=240 ./run_all.sh 1 2 3 (toplam zaman asimi / log degismeme siniri, sn)
 set -u
 SEEDS=("$@"); [ ${#SEEDS[@]} -eq 0 ] && SEEDS=(1 2 3)
-V2=$HOME/sdn-rpl/v2; CNG=${CNG_PATH:-$HOME/contiki-ng}
+V2=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# Always use the vendored tree; an inherited CNG_PATH must not redirect the run to another checkout.
+CNG=$(cd "$V2/../third_party/contiki-ng" && pwd) || exit 1
+PY=$V2/../.venv/bin/python3; [ -x "$PY" ] || PY=python3
 SCEN=${ONLY:-"s1_base s2_sdn s3_base_flip s3_sdn_flip s4_base_kill s4_sdn_kill"}
 TMO=${TMO:-1800}; STALL=${STALL:-240}
 mkdir -p "$V2/results/logs"
-python3 "$V2/scripts/make_scenarios.py" "${TPL:-$V2/sims/tr_tpl.csc}" --seeds "${SEEDS[@]}" --only $SCEN ${MS_ARGS:-} > /dev/null || exit 1
+"$PY" "$V2/scripts/make_scenarios.py" "${TPL:-$V2/sims/tr_tpl.csc}" --seeds "${SEEDS[@]}" --only $SCEN ${MS_ARGS:-} > /dev/null || exit 1
 for sc in $SCEN; do
   for s in "${SEEDS[@]}"; do
     name=${sc}${TAG:+_$TAG}_s${s}; log=$V2/results/logs/$name.log; out=$V2/results/logs/$name.out

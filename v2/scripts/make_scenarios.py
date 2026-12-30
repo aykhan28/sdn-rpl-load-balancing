@@ -26,6 +26,7 @@ DEFAULTS = dict(EPOCH=30, WARMUP=150, J_TH=0.90, MARGIN=0.02, K=1, COOLDOWN=240,
                 HOLD=90, LAMBDA=0.02, ALPHA=0.5, STALE=120, FAIL_DETECT=30,
                 POLICY="jain", DR_TH=0.2, Q_TH=8, MU=0.5, BN_MIN=0.3, LAMBDA_BN=0.1,
                 DNH=1, HOT_STRICT=0, EVAL=90, HARM_TOL=0.1, BL_TIME=600, MAX_FAIL=2, CALM=300, REVERT_HOLD=5, JAIN_CALM=120,
+                KILL_ROOT=2, CTRL_FAIL_AT=0, FLIP_LOCAL=0, FLIP_EVERY=0,
                 CLIENTS=list(range(3, 17)))
 
 JS = r'''
@@ -40,6 +41,8 @@ var pins = {};
 var bl = {}, nfail = 0, bnStop = false, calmSince = -1;
 var nextEpoch = CFG.EPOCH, lastEpoch = 0, lockUntil = 0, nextCmd = 0, firstEpoch = true;
 var moves = 0, flipDone = false, killDone = false, failed = false, killT = -1, failT = -1;
+var KR = CFG.KILL_ROOT, SR = 3 - CFG.KILL_ROOT;   /* killed root, surviving root */
+var ctrlDead = false, nextLocalFlip = CFG.FLIP_AT;
 
 function pad(v, w) { var s = "" + v; while (s.length < w) { s = "0" + s; } return s; }
 function stamp(t) {
@@ -328,28 +331,36 @@ function retryFlip() {
 }
 function killRoot() {
   killDone = true; killT = T;
-  var mt = sim.getMoteWithID(2);
+  var mt = sim.getMoteWithID(KR);
   if (mt) { sim.removeMote(mt); }
-  logLine(0, "EVENT kill root=2");
+  logLine(0, "EVENT kill root=" + KR);
 }
 function onFail() {
   failed = true; failT = T;
   pins = {};
-  logLine(0, "FAIL_DETECT root=2 delay=" + f3(T - killT));
+  logLine(0, "FAIL_DETECT root=" + KR + " delay=" + f3(T - killT));
   if (!CFG.SDN) { return; }
   for (var k in nodes) {
     var nd = nodes[k], a = nd.alt;
-    if (nd.dag === 2 && a !== 0 && (a === 1 || (nodes[a] && nodes[a].dag === 1))) {
-      enqueue(1, "PIN " + k + " " + a + " " + CFG.HOLD);
+    if (nd.dag === KR && a !== 0 && (a === SR || (nodes[a] && nodes[a].dag === SR))) {
+      enqueue(SR, "PIN " + k + " " + a + " " + CFG.HOLD);
     }
   }
 }
 
 function tick() {
-  if (CFG.FLIP_AT > 0 && !flipDone && T >= CFG.FLIP_AT) { startFlip(); }
+  /* FLIP_LOCAL: the clients toggle their own load (firmware); the driver only marks the time */
+  if (CFG.FLIP_LOCAL) {
+    if (T >= nextLocalFlip) { logLine(0, "EVENT flip local"); nextLocalFlip += CFG.FLIP_EVERY; }
+  } else if (CFG.FLIP_AT > 0 && !flipDone && T >= CFG.FLIP_AT) { startFlip(); }
   if (flipDone) { retryFlip(); }
   if (CFG.KILL_AT > 0 && !killDone && T >= CFG.KILL_AT) { killRoot(); }
-  if (killDone && !failed && T - rootAlive[2] > CFG.FAIL_DETECT) { onFail(); }
+  /* Controller failure: decisions, lease renewals and queued commands all stop */
+  if (CFG.CTRL_FAIL_AT > 0 && !ctrlDead && T >= CFG.CTRL_FAIL_AT) {
+    ctrlDead = true; q = []; logLine(0, "EVENT ctrlfail pins=" + Object.keys(pins).join(","));
+  }
+  if (ctrlDead) { return; }
+  if (killDone && !failed && T - rootAlive[KR] > CFG.FAIL_DETECT) { onFail(); }
   if (T >= nextEpoch) { epoch(); nextEpoch += CFG.EPOCH; }
   pump();
 }
@@ -372,6 +383,36 @@ while (true) {
 }
 '''
 
+def write_csc(template, out, cfg, seed, src=None, int_range=None, tx_range=None, rx_ratio=None):
+    """Write one scenario: controller JS embedded in the template, with optional firmware/radio overrides."""
+    js = JS.replace("__CFG__", json.dumps(cfg)).replace("__TIMEOUT__", str((cfg["DURATION"] + 120) * 1000))
+    tree = ET.parse(template)
+    root = tree.getroot()
+    sim = root.find("simulation")
+    sim.find("randomseed").text = str(seed)
+    sim.find("title").text = os.path.splitext(os.path.basename(out))[0]
+    rm = sim.find("radiomedium")
+    for tag, v in (("interference_range", int_range), ("transmitting_range", tx_range), ("success_ratio_rx", rx_ratio)):
+        if v is not None:
+            rm.find(tag).text = str(float(v))
+    src_dir = os.path.abspath(os.path.expanduser(src)) if src else V2 + "/src"
+    rel = os.path.relpath(src_dir, os.path.dirname(os.path.abspath(out)))
+    for mt in sim.findall("motetype"):
+        mt.find("source").text = "[CONFIG_DIR]/" + rel + "/" + os.path.basename(mt.find("source").text)
+    for p in list(root.findall("plugin")):
+        if (p.text or "").strip().endswith("ScriptRunner"):
+            root.remove(p)
+    snippet = f"""<plugin>
+    org.contikios.cooja.plugins.ScriptRunner
+    <plugin_config>
+      <script>{escape(js)}</script>
+      <active>true</active>
+    </plugin_config>
+    <bounds x="610" y="1" height="400" width="600" z="0" />
+  </plugin>"""
+    root.append(ET.fromstring(snippet))
+    tree.write(out, encoding="UTF-8", xml_declaration=True)
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("template")
@@ -382,6 +423,8 @@ def main():
     ap.add_argument("--set", nargs="*", default=[], help="parametre=deger (EPOCH, J_TH, MARGIN, K, COOLDOWN, ...)")
     ap.add_argument("--tag", default="", help="dosya adina eklenir")
     ap.add_argument("--src", default=None, help="mote kaynak klasoru (or. v2/src_x50); varsayilan: sablondaki")
+    ap.add_argument("--int-range", type=float, default=None, help="UDGM interference range (m)")
+    ap.add_argument("--rx-ratio", type=float, default=None, help="UDGM reception success ratio")
     ap.add_argument("--dump-js", action="store_true", help="yalnizca JS'i yazdir (ilk senaryo)")
     a = ap.parse_args()
 
@@ -405,31 +448,10 @@ def main():
             base = f"{name}{('_' + a.tag) if a.tag else ''}_s{seed}"
             cfg = dict(DEFAULTS, **over)
             cfg.update(NAME=name, SDN=sdn, FLIP_AT=flip, KILL_AT=kill, DURATION=dur, LOG=f"{LOGS}/{base}.log")
-            js = JS.replace("__CFG__", json.dumps(cfg)).replace("__TIMEOUT__", str((dur + 120) * 1000))
             if a.dump_js:
-                print(js)
+                print(JS.replace("__CFG__", json.dumps(cfg)).replace("__TIMEOUT__", str((dur + 120) * 1000)))
                 return
-            tree = ET.parse(a.template)
-            root = tree.getroot()
-            sim = root.find("simulation")
-            sim.find("randomseed").text = str(seed)
-            sim.find("title").text = base
-            if a.src:
-                for mt in sim.findall("motetype"):
-                    mt.find("source").text = os.path.abspath(os.path.expanduser(a.src)) + "/" + os.path.basename(mt.find("source").text)
-            for p in list(root.findall("plugin")):
-                if (p.text or "").strip().endswith("ScriptRunner"):
-                    root.remove(p)
-            snippet = f"""<plugin>
-    org.contikios.cooja.plugins.ScriptRunner
-    <plugin_config>
-      <script>{escape(js)}</script>
-      <active>true</active>
-    </plugin_config>
-    <bounds x="610" y="1" height="400" width="600" z="0" />
-  </plugin>"""
-            root.append(ET.fromstring(snippet))
-            tree.write(f"{SIMS}/{base}.csc", encoding="UTF-8", xml_declaration=True)
+            write_csc(a.template, f"{SIMS}/{base}.csc", cfg, seed, a.src, a.int_range, None, a.rx_ratio)
             print(f"{SIMS}/{base}.csc  (SDN={sdn} flip={flip} kill={kill} sure={dur}s seed={seed})")
 
 if __name__ == "__main__":

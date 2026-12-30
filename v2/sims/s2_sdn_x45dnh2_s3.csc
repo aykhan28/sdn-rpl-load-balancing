@@ -17,7 +17,7 @@
     <motetype>
       org.contikios.cooja.contikimote.ContikiMoteType
       <description>SDN server (v2)</description>
-      <source>/home/ayhan/sdn-rpl/v2/src_x45/udp-server.c</source>
+      <source>[CONFIG_DIR]/../src_x45/udp-server.c</source>
       <commands>$(MAKE) -j$(CPUS) udp-server.cooja TARGET=cooja</commands>
       <moteinterface>org.contikios.cooja.interfaces.Position</moteinterface>
       <moteinterface>org.contikios.cooja.interfaces.Battery</moteinterface>
@@ -59,7 +59,7 @@
     <motetype>
       org.contikios.cooja.contikimote.ContikiMoteType
       <description>SDN client (v2)</description>
-      <source>/home/ayhan/sdn-rpl/v2/src_x45/udp-client.c</source>
+      <source>[CONFIG_DIR]/../src_x45/udp-client.c</source>
       <commands>$(MAKE) -j$(CPUS) udp-client.cooja TARGET=cooja</commands>
       <moteinterface>org.contikios.cooja.interfaces.Position</moteinterface>
       <moteinterface>org.contikios.cooja.interfaces.Battery</moteinterface>
@@ -278,7 +278,7 @@
     org.contikios.cooja.plugins.ScriptRunner
     <plugin_config>
       <script>
-var CFG = {"EPOCH": 30, "WARMUP": 150, "J_TH": 0.9, "MARGIN": 0.02, "K": 1, "COOLDOWN": 240, "SETTLE": 60, "HOLD": 90, "LAMBDA": 0.02, "ALPHA": 0.5, "STALE": 120, "FAIL_DETECT": 30, "POLICY": "bn", "DR_TH": 0.2, "Q_TH": 8, "MU": 0.5, "BN_MIN": 0.3, "LAMBDA_BN": 0.1, "DNH": 1, "HOT_STRICT": 0, "EVAL": 90, "HARM_TOL": 0.1, "BL_TIME": 600, "MAX_FAIL": 2, "CALM": 300, "REVERT_HOLD": 5, "CLIENTS": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], "NAME": "s2_sdn", "SDN": 1, "FLIP_AT": 0, "KILL_AT": 0, "DURATION": 900, "LOG": "/home/ayhan/sdn-rpl/v2/results/logs/s2_sdn_x45dnh2_s3.log"};
+var CFG = {"EPOCH": 30, "WARMUP": 150, "J_TH": 0.9, "MARGIN": 0.02, "K": 1, "COOLDOWN": 240, "SETTLE": 60, "HOLD": 90, "LAMBDA": 0.02, "ALPHA": 0.5, "STALE": 120, "FAIL_DETECT": 30, "POLICY": "bn", "DR_TH": 0.2, "Q_TH": 8, "MU": 0.5, "BN_MIN": 0.3, "LAMBDA_BN": 0.1, "DNH": 1, "HOT_STRICT": 0, "EVAL": 90, "HARM_TOL": 0.1, "BL_TIME": 600, "MAX_FAIL": 2, "CALM": 300, "REVERT_HOLD": 5, "JAIN_CALM": 120, "KILL_ROOT": 2, "CTRL_FAIL_AT": 0, "FLIP_LOCAL": 0, "FLIP_EVERY": 0, "CLIENTS": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], "NAME": "s2_sdn", "SDN": 1, "FLIP_AT": 0, "KILL_AT": 0, "DURATION": 900, "LOG": "/home/ayhan/sdn-rpl/v2/results/logs/s2_sdn_x45dnh2_s3.log"};
 var out = new java.io.BufferedWriter(new java.io.FileWriter(CFG.LOG));
 TIMEOUT(1020000);
 
@@ -289,6 +289,8 @@ var pins = {};
 var bl = {}, nfail = 0, bnStop = false, calmSince = -1;
 var nextEpoch = CFG.EPOCH, lastEpoch = 0, lockUntil = 0, nextCmd = 0, firstEpoch = true;
 var moves = 0, flipDone = false, killDone = false, failed = false, killT = -1, failT = -1;
+var KR = CFG.KILL_ROOT, SR = 3 - CFG.KILL_ROOT;   /* killed root, surviving root */
+var ctrlDead = false, nextLocalFlip = CFG.FLIP_AT;
 
 function pad(v, w) { var s = "" + v; while (s.length &lt; w) { s = "0" + s; } return s; }
 function stamp(t) {
@@ -396,7 +398,8 @@ function decide(J) {
   for (var j = 0; j &lt; chosen.length; j++) {
     var b = chosen[j], sub = subtreeList(b.node);
     enqueue(o, "PIN " + b.node + " " + b.alt + " " + CFG.HOLD);
-    pins[b.node] = {tgt: b.alt, sent: T, orig: nodes[b.node].par, t0: T, D0: sumDr(), ev: false};
+    pins[b.node] = {tgt: b.alt, sent: T, orig: nodes[b.node].par, t0: T, D0: sumDr(),
+                    ev: (CFG.POLICY === "bn" &amp;&amp; CFG.DNH) ? true : false};
     for (var s2 = 0; s2 &lt; sub.length; s2++) { holdUntil[sub[s2]] = T + CFG.COOLDOWN; }
     moves++;
     logLine(0, "DEC node=" + b.node + " from=" + o + " to=" + u + " via=" + b.alt + " S=" + f3(b.S) +
@@ -469,21 +472,25 @@ function sumDr() {
   for (var k in nodes) { if (T - nodes[k].last &lt; CFG.STALE) { d += nodes[k].dr; } }
   return d;
 }
-function revert(c, reason) {
+function revert(c, reason, nocount) {
   var p = pins[c], nd = nodes[c];
   delete pins[c];
   if (!p) { return; }
   if (nd &amp;&amp; nd.dag &amp;&amp; p.orig &amp;&amp; p.orig != p.tgt) { enqueue(nd.dag, "PIN " + c + " " + p.orig + " " + CFG.REVERT_HOLD); }
   bl[p.tgt] = T + CFG.BL_TIME;
   holdUntil[c] = T + CFG.COOLDOWN;
-  nfail++;
+  if (!nocount) { nfail++; }
   logLine(0, "REVERT node=" + c + " via=" + p.tgt + " orig=" + p.orig + " reason=" + reason + " D0=" + f3(p.D0) +
              " D=" + f3(sumDr()) + " nfail=" + nfail);
-  if (nfail &gt;= CFG.MAX_FAIL &amp;&amp; !bnStop) { bnStop = true; logLine(0, "BNSTOP nfail=" + nfail); }
+  if (nfail &gt;= CFG.MAX_FAIL &amp;&amp; !bnStop) {
+    bnStop = true; logLine(0, "BNSTOP nfail=" + nfail);
+    for (var k in pins) { if (pins[k].ev) { revert(parseInt(k, 10), "stop", true); } }
+  }
 }
 function checkHarm() {
   for (var k in pins) {
     var c = parseInt(k, 10), p = pins[k];
+    if (!p) { continue; }
     if (CFG.DNH &amp;&amp; pathHot(p.tgt) &amp;&amp; (CFG.HOT_STRICT || sumDr() &gt; p.D0 * (1 + CFG.HARM_TOL) + 0.05)) {
       revert(c, "hotpath"); continue;
     }
@@ -548,7 +555,8 @@ function epoch() {
   }
   var ready = CFG.SDN &amp;&amp; healthy &amp;&amp; !failed &amp;&amp; T &gt;= CFG.WARMUP &amp;&amp; T &gt;= lockUntil;
   if (ready &amp;&amp; hot.length &gt; 0) { if (!bnStop) { decideBn(hot); } }
-  else if (ready &amp;&amp; J &lt; CFG.J_TH) { decide(J); }
+  else if (ready &amp;&amp; J &lt; CFG.J_TH &amp;&amp; (CFG.POLICY !== "bn" ||
+           (!bnStop &amp;&amp; calmSince &gt;= 0 &amp;&amp; T - calmSince &gt;= CFG.JAIN_CALM))) { decide(J); }
   if (CFG.SDN &amp;&amp; healthy &amp;&amp; !failed) { renewPins(); }
 }
 
@@ -571,28 +579,36 @@ function retryFlip() {
 }
 function killRoot() {
   killDone = true; killT = T;
-  var mt = sim.getMoteWithID(2);
+  var mt = sim.getMoteWithID(KR);
   if (mt) { sim.removeMote(mt); }
-  logLine(0, "EVENT kill root=2");
+  logLine(0, "EVENT kill root=" + KR);
 }
 function onFail() {
   failed = true; failT = T;
   pins = {};
-  logLine(0, "FAIL_DETECT root=2 delay=" + f3(T - killT));
+  logLine(0, "FAIL_DETECT root=" + KR + " delay=" + f3(T - killT));
   if (!CFG.SDN) { return; }
   for (var k in nodes) {
     var nd = nodes[k], a = nd.alt;
-    if (nd.dag === 2 &amp;&amp; a !== 0 &amp;&amp; (a === 1 || (nodes[a] &amp;&amp; nodes[a].dag === 1))) {
-      enqueue(1, "PIN " + k + " " + a + " " + CFG.HOLD);
+    if (nd.dag === KR &amp;&amp; a !== 0 &amp;&amp; (a === SR || (nodes[a] &amp;&amp; nodes[a].dag === SR))) {
+      enqueue(SR, "PIN " + k + " " + a + " " + CFG.HOLD);
     }
   }
 }
 
 function tick() {
-  if (CFG.FLIP_AT &gt; 0 &amp;&amp; !flipDone &amp;&amp; T &gt;= CFG.FLIP_AT) { startFlip(); }
+  /* FLIP_LOCAL: the clients toggle their own load (firmware); the driver only marks the time */
+  if (CFG.FLIP_LOCAL) {
+    if (T &gt;= nextLocalFlip) { logLine(0, "EVENT flip local"); nextLocalFlip += CFG.FLIP_EVERY; }
+  } else if (CFG.FLIP_AT &gt; 0 &amp;&amp; !flipDone &amp;&amp; T &gt;= CFG.FLIP_AT) { startFlip(); }
   if (flipDone) { retryFlip(); }
   if (CFG.KILL_AT &gt; 0 &amp;&amp; !killDone &amp;&amp; T &gt;= CFG.KILL_AT) { killRoot(); }
-  if (killDone &amp;&amp; !failed &amp;&amp; T - rootAlive[2] &gt; CFG.FAIL_DETECT) { onFail(); }
+  /* Controller failure: decisions, lease renewals and queued commands all stop */
+  if (CFG.CTRL_FAIL_AT &gt; 0 &amp;&amp; !ctrlDead &amp;&amp; T &gt;= CFG.CTRL_FAIL_AT) {
+    ctrlDead = true; q = []; logLine(0, "EVENT ctrlfail pins=" + Object.keys(pins).join(","));
+  }
+  if (ctrlDead) { return; }
+  if (killDone &amp;&amp; !failed &amp;&amp; T - rootAlive[KR] &gt; CFG.FAIL_DETECT) { onFail(); }
   if (T &gt;= nextEpoch) { epoch(); nextEpoch += CFG.EPOCH; }
   pump();
 }

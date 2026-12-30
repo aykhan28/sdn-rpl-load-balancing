@@ -1,6 +1,17 @@
 #!/usr/bin/env python3
-"""Odev 1 analizi: results/logs/<senaryo>_s<seed>.log -> tablo (CSV/MD) + grafikler (PNG).
-Kullanim: python3 analyze.py [--logs DIR] [--out DIR]
+"""Log analysis: results/logs/<scenario>_s<seed>.log -> tables (CSV/MD) and figures (PNG).
+Usage: python3 analyze.py [--logs DIR] [--out DIR] [--all] [--no-fig]
+
+Metric definitions (Phase 1):
+  J        Jain index of the DELIVERED root loads (the controller's view; biased towards 1 under loss)
+  J_off    Jain index of the OFFERED root loads (packets sent, by the root of the DAG used). Logs older
+           than Phase 1 have no per-root counter: a lost packet is then assigned to the root of the next
+           delivered packet of the same node.
+  PDR      distinct sequence numbers delivered / (sent + suppressed because no root was reachable), by send time, no
+           clipping. Packets sent in the last DRAIN seconds of a run are excluded (may still be in flight).
+  dup      deliveries beyond the first one of the same sequence number
+  Energy is NOT reported: CSMA keeps the radio on, so the former power value was the constant
+  3 V x (1.8 + 18.8) mA = 61.8 mW and carried no information. TX airtime is reported instead.
 """
 import argparse, csv, glob, math, os, re
 from collections import defaultdict
@@ -10,10 +21,11 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 V2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# Enerji modeli (CC2420 + MSP430 veri sayfasi degerleri varsayimi; raporda kaynak goster)
-V, I_CPU, I_TX, I_RX = 3.0, 1.8e-3, 17.4e-3, 18.8e-3     # volt, amper
-BATT_J = 2500e-3 * 3600 * V                               # 2xAA ~2500 mAh @ 3 V -> joule
-JOK, BIN = 0.90, 60.0                                     # denge esigi, Jain kutu genisligi (sn)
+JOK, BIN = 0.90, 60.0     # balance threshold, Jain bin width (s)
+DRAIN = 10.0              # s, see PDR above
+TEL_BYTES = 12            # telemetry bytes in the 20-byte payload (the rest: sequence number, timestamp)
+CLASSES = ("data", "echo", "rpl", "cmd", "other")
+LISTS = ("st", "mq", "mn", "mc", "mf", "mb")
 
 def tsec(s):
     m = re.match(r"(\d+):(\d+)\.(\d+)", s)
@@ -25,10 +37,12 @@ def kv(s):
         if "=" in w:
             k, v = w.split("=", 1)
             o[k] = int(v) if re.fullmatch(r"-?\d+", v) else v
+            if k in LISTS and isinstance(o[k], str) and "," in v:
+                o[k] = [int(z) for z in v.split(",")]
     return o
 
 def parse(path):
-    R = dict(tel=[], stat=defaultdict(list), rstat=defaultdict(list), ctl=[], dec=[], pin=[], ev=[], summ={}, tend=0.0)
+    R = dict(tel=[], stat=defaultdict(list), rstat=defaultdict(list), ctl=[], dec=[], pin=[], ev=[], summ={}, tend=0.0, pintx=[], pinact=[], kill_root=2)
     for line in open(path, errors="ignore"):
         p = line.rstrip("\n").split("\t", 2)
         if len(p) < 3 or not re.match(r"\d+:\d+\.\d+", p[0]):
@@ -47,8 +61,15 @@ def parse(path):
             R["dec"].append(t)
         elif msg.startswith("TX ") and "cmd=PIN" in msg:
             R["pin"].append(t)
+            w = msg.split("cmd=PIN ")[1].split()
+            R["pintx"].append((t, int(w[0]), int(w[1])))
+        elif msg.startswith("ACT ") and "type=PIN" in msg:
+            d = kv(msg)
+            R["pinact"].append((t, d["src"], d["par"], d["hold"], d["res"]))
         elif msg.startswith("EVENT "):
             R["ev"].append((t, msg.split()[1]))
+            if msg.startswith("EVENT kill"):
+                R["kill_root"] = kv(msg)["root"]
         elif msg.startswith("SUMMARY "):
             R["summ"] = kv(msg)
     R["by_src"] = defaultdict(list)
@@ -67,14 +88,65 @@ def ev_time(R, name):
     return None
 
 def windows(scen, R):
+    """Event-driven windows. 'post' starts after the transient, 'fail' includes it."""
     dur = R["tend"]
-    if scen.startswith("s3"):
-        f = ev_time(R, "flip") or 600
-        return [("pre", 150, f), ("post", f + 90, dur)]
-    if scen.startswith("s4"):
-        k = ev_time(R, "kill") or 400
-        return [("pre", 150, k), ("post", k + 120, dur)]
+    k, f, c = ev_time(R, "kill"), ev_time(R, "flip"), ev_time(R, "ctrlfail")
+    if k is not None:
+        return [("pre", 150, k), ("post", k + 120, dur), ("fail", k, dur)]
+    if c is not None:
+        return [("pre", 150, c), ("ctrl", c, dur)]
+    if f is not None:
+        return [("pre", 150, f), ("post", f + 90, dur), ("flips", f, dur)]
     return [("all", 150, dur)]
+
+def at(ss, get, t):
+    """Counter value at time t: linear interpolation between STAT samples (0 at t = 0)."""
+    t0, v0 = 0.0, 0.0
+    for s in ss:
+        if s["t"] >= t:
+            v = get(s)
+            return v0 + (v - v0) * (t - t0) / (s["t"] - t0) if s["t"] > t0 else v
+        t0, v0 = s["t"], get(s)
+    return v0
+
+def pdr(R, t0, t1):
+    """(PDR %, sent, distinct delivered, suppressed) for packets SENT in [t0, t1 - DRAIN if t1 is the end of the run)."""
+    te = min(t1, R["tend"] - DRAIN)
+    sent = got = miss = 0
+    for n, ss in R["stat"].items():
+        a, b = math.ceil(at(ss, lambda s: s["stx"], t0)), math.floor(at(ss, lambda s: s["stx"], te))
+        seen = {d["seq"] for d in R["by_src"][n] if a <= d["seq"] < b}
+        sent += max(0, b - a); got += len(seen)
+        miss += at(ss, lambda s: s["miss"], te) - at(ss, lambda s: s["miss"], t0)
+    return (100.0 * got / (sent + miss) if sent + miss > 0 else float("nan")), sent, got, miss
+
+def offered(R, t0, t1):
+    """Packets sent per root (1, 2) in the window."""
+    o = [0.0, 0.0]
+    for n, ss in R["stat"].items():
+        if "st" in ss[0]:
+            for i in (0, 1):
+                o[i] += at(ss, lambda s: s["st"][i], t1) - at(ss, lambda s: s["st"][i], t0)
+            continue
+        a, b = math.ceil(at(ss, lambda s: s["stx"], t0)), math.floor(at(ss, lambda s: s["stx"], t1))
+        cur = a
+        ds = sorted({d["seq"]: d["root"] for d in R["by_src"][n] if a <= d["seq"] < b}.items())
+        for q, root in ds:
+            o[root - 1] += q + 1 - cur; cur = q + 1
+        if ds:
+            o[ds[-1][1] - 1] += b - cur
+    return o
+
+def mac_totals(R, key, t0, t1):
+    """Per-class counter increase in the window, clients and roots; None for logs without the counters."""
+    c, ro = [0.0] * 5, [0.0] * 5
+    for grp, acc in ((R["stat"], c), (R["rstat"], ro)):
+        for ss in grp.values():
+            if key not in ss[0]:
+                return None, None
+            for i in range(5):
+                acc[i] += at(ss, lambda s: s[key][i], t1) - at(ss, lambda s: s[key][i], t0)
+    return c, ro
 
 def jain_bins(R, t_start, t_end):
     out, t = [], t_start
@@ -111,20 +183,17 @@ def window_metrics(R, t0, t1):
     tel = [d for d in R["tel"] if t0 <= d["t"] <= t1]
     x = [sum(1 for d in tel if d["root"] == r) / T for r in (1, 2)]
     M.update(x1=x[0], x2=x[1], J=jain(x[0], x[1]))
-    # PDR: alinan / sunulan (stx + miss)
-    off = rec = 0
-    for n, ss in R["stat"].items():
-        pts = [dict(t=s["t"], v=s["stx"] + s["miss"]) for s in ss]
-        r = delta(pts, "v", t0, t1)
-        if r:
-            dv, ta, tb = r
-            off += dv
-            rec += sum(1 for d in R["by_src"][n] if ta < d["t"] <= tb)
-    M["PDR"] = min(100.0, 100.0 * rec / off) if off > 0 else float("nan")
+    M["PDR"], M["sent"], M["got"], M["miss"] = pdr(R, t0, t1)
+    M["dup"] = len(tel) - len({(d["src"], d["seq"]) for d in tel})
+    # counter-based rates end at the last STAT sample, not at the end of the run
+    tc = max(min(t1, median(ss[-1]["t"] for ss in R["stat"].values())), t0 + 1)
+    TC = tc - t0
+    o = offered(R, t0, tc)
+    M.update(o1=o[0] / TC, o2=o[1] / TC, J_off=jain(*o))
     ok = [d["dly"] for d in tel if d["dly"] >= 0]
     M["delay_ms"] = mean(ok) if ok else float("nan")
     M["hop"] = mean(d["hop"] for d in tel) if tel else float("nan")
-    # kuyruk tasmasi + kontrol yuku
+    # queue drops at the clients (all classes, as carried in the telemetry) and control packets
     qd = ic = 0
     for n, ss in R["stat"].items():
         r = delta(ss, "qdrop", t0, t1)
@@ -136,49 +205,76 @@ def window_metrics(R, t0, t1):
         ic += r[0] if r else 0
     pins = sum(1 for t in R["pin"] if t0 <= t <= t1)
     M.update(qdrop=qd, icmp_pm=ic / T * 60, sdn_pm=pins / T * 60, ctrl_pm=(ic + pins) / T * 60)
-    # en cok yuklenen 1-hop dugum: enerji
-    best, bf = None, -1
-    for n, ds in R["by_src"].items():
-        h = [d["hop"] for d in ds if t0 <= d["t"] <= t1]
-        if h and median(h) == 1 and n in R["stat"]:
-            r = delta(R["stat"][n], "fwd", t0, t1)
-            if r and r[0] > bf:
-                best, bf = n, r[0]
-    if best is not None:
-        ss = R["stat"][best]
-        dc, ta, tb = delta(ss, "cpu", t0, t1)
-        dt, _, _ = delta(ss, "etx", t0, t1)
-        dr, _, _ = delta(ss, "erx", t0, t1)
-        es = ss[-1]["es"]
-        W = tb - ta
-        tcpu, ttx, trx = dc / es, dt / es, dr / es
-        E = V * (I_CPU * tcpu + I_TX * ttx + I_RX * trx)
-        M.update(hot=best, E_mJ=E * 1000, P_mW=E / W * 1000, duty=100 * (ttx + trx) / W, txduty=100 * ttx / W,
-                 life_d=BATT_J / (E / W) / 86400)
+    # per-class MAC counters: drops split by cause, bytes on air summed over all hops and retries
+    nan = float("nan")
+    cq, rq = mac_totals(R, "mq", t0, tc)
+    if cq is not None:
+        cn, rn = mac_totals(R, "mn", t0, tc); cc, rc = mac_totals(R, "mc", t0, tc)
+        cf, rf = mac_totals(R, "mf", t0, tc); cb, rb = mac_totals(R, "mb", t0, tc)
+        for i, nm in enumerate(CLASSES):
+            M["qf_" + nm] = cq[i] + rq[i]
+            M["na_" + nm] = cn[i] + rn[i]
+            M["cl_" + nm] = cc[i] + rc[i]
+            M["air_" + nm] = (cb[i] + rb[i]) / TC
+        M["qf_root"] = sum(rq)
+        M["B_tel"] = TEL_BYTES * (cf[0] + rf[0]) / TC
+        M["B_ctl"] = M["air_rpl"] + M["air_cmd"] + M["B_tel"]
+        M["sw"] = sum(at(ss, lambda s: s["sw"], t1) - at(ss, lambda s: s["sw"], t0) for ss in R["stat"].values())
     else:
-        M.update(hot=float("nan"), E_mJ=float("nan"), P_mW=float("nan"), duty=float("nan"), txduty=float("nan"), life_d=float("nan"))
+        for nm in CLASSES:
+            M.update({"qf_" + nm: nan, "na_" + nm: nan, "cl_" + nm: nan, "air_" + nm: nan})
+        M.update(qf_root=nan, B_tel=nan, B_ctl=nan)
+        M["sw"] = sum(at(ss, lambda s: s["sw"], t1) - at(ss, lambda s: s["sw"], t0) for ss in R["stat"].values())
+    # radio: share of time transmitting (mean and maximum over the clients), share of time on
+    tx, on = [], []
+    for n, ss in R["stat"].items():
+        e, l = delta(ss, "etx", t0, t1), delta(ss, "erx", t0, t1)
+        if e:
+            w = (e[2] - e[1]) * ss[-1]["es"]
+            tx.append(100 * e[0] / w); on.append(100 * (e[0] + l[0]) / w)
+    M.update(txair=mean(tx) if tx else nan, txair_max=max(tx) if tx else nan, radio_on=mean(on) if on else nan)
     return M
 
-def run_metrics(scen, R):
+def run_metrics(scen, R, extra_win=()):
     out = {}
     sw = 0
     for n, ds in R["by_src"].items():
         seq = [(d["dag"], d["par"]) for d in ds]
         sw += sum(1 for a, b in zip(seq, seq[1:]) if a != b)
-    extra = dict(switches=sw, sdn_moves=len(R["dec"]), pins=len(R["pin"]),
+    tx = [p for p in R["pintx"] if p[0] <= R["tend"] - 5]
+    ackd = 0
+    for i, (t, c, a) in enumerate(tx):
+        lim = min([u[0] for u in tx[i + 1:] if u[1] == c][:1] + [t + 30])
+        ackd += any(t <= x[0] < lim and x[1] == c and x[2] == a for x in R["pinact"])
+    extra = dict(pin_deliv=100.0 * ackd / len(tx) if tx else None, switches=sw, sdn_moves=len(R["dec"]), pins=len(R["pin"]),
                  conv_init=conv_time(R, 150, ev_time(R, "flip") or ev_time(R, "kill") or R["tend"], need_drop=False))
     f = ev_time(R, "flip")
     extra["conv_flip"] = conv_time(R, f, R["tend"]) if f else None
+    c = ev_time(R, "ctrlfail")
+    if c:
+        # Lease expiry: how long after it does a pinned node leave the pinned parent?
+        last = {}
+        for t, n, par, hold, res in R["pinact"]:
+            if res >= 0:
+                last[n] = (t + hold, par)
+        act = {n: v for n, v in last.items() if v[0] > c}
+        back = []
+        for n, (te, par) in act.items():
+            first = next((d["t"] for d in R["by_src"][n] if d["t"] >= te and d["par"] != par), None)
+            if first is not None:
+                back.append(first - te)
+        extra.update(pin_at_fail=len(act), pin_left=len(back), pin_left_med=median(back) if back else None)
     k = ev_time(R, "kill")
     if k:
+        KR, SR = R["kill_root"], 3 - R["kill_root"]
         pre = {}
         for n, ds in R["by_src"].items():
             p = [d for d in ds if d["t"] < k]
-            if p and p[-1]["root"] == 2:
+            if p and p[-1]["root"] == KR:
                 pre[n] = True
         tm = []
         for n in pre:
-            first = next((d["t"] for d in R["by_src"][n] if d["t"] > k and d["root"] == 1), None)
+            first = next((d["t"] for d in R["by_src"][n] if d["t"] > k and d["root"] == SR), None)
             tm.append(first - k if first is not None else None)
         got = [v for v in tm if v is not None]
         extra["mig_n"] = len(got)
@@ -187,7 +283,7 @@ def run_metrics(scen, R):
         extra["mig_frac"] = 100.0 * len(got) / len(pre) if pre else None
         extra["mig_med"] = median(got) if got else None
         extra["fail_detect"] = R["summ"].get("fail_detect") if R["summ"].get("fail_detect", -1) != -1 else None
-    for lab, t0, t1 in windows(scen, R):
+    for lab, t0, t1 in windows(scen, R) + [(n, a, min(b, R["tend"])) for n, a, b in extra_win]:
         out[lab] = dict(window_metrics(R, t0, t1), **extra)
     return out
 
@@ -197,14 +293,26 @@ def agg(vals):
         return None, None, 0
     return mean(v), (stdev(v) if len(v) > 1 else 0.0), len(v)
 
-WCOLS = [("x1", "R1 yuk (pkt/s)", 2), ("x2", "R2 yuk (pkt/s)", 2), ("J", "Jain", 3), ("PDR", "PDR (%)", 1),
-         ("delay_ms", "gecikme (ms)", 0), ("hop", "hop", 2), ("qdrop", "kuyruk kaybi", 1),
-         ("ctrl_pm", "kontrol (pkt/dk)", 1), ("E_mJ", "E sicak dugum (mJ)", 0), ("P_mW", "guc (mW)", 1),
-         ("txduty", "TX gorev (%)", 3), ("duty", "radyo gorev (%)", 1), ("life_d", "omur (gun)", 0)]
-RCOLS = [("switches", "ebeveyn degisimi", 1), ("sdn_moves", "SDN tasima karari", 1), ("pins", "PIN komutu (kira dahil)", 1),
-         ("conv_init", "denge-baslangic (s)", 0), ("conv_flip", "denge-flip (s)", 0),
-         ("mig_frac", "R1'e gecen dugum (%)", 0), ("mig_max", "son gecen dugum (s)", 0), ("mig_med", "medyan gecis (s)", 0)]
-COLS = WCOLS + RCOLS
+WCOLS = [("x1", "R1 delivered (pkt/s)", 2), ("x2", "R2 delivered (pkt/s)", 2), ("J", "Jain delivered", 3),
+         ("o1", "R1 offered (pkt/s)", 2), ("o2", "R2 offered (pkt/s)", 2), ("J_off", "Jain offered", 3),
+         ("PDR", "PDR (%)", 2), ("dup", "duplicates", 1), ("delay_ms", "delay (ms)", 0), ("hop", "hop", 2),
+         ("sw", "parent switches", 1), ("ctrl_pm", "control (pkt/min)", 1), ("B_ctl", "control on air (B/s)", 1),
+         ("qdrop", "client queue drops", 1), ("txair", "TX airtime mean (%)", 3), ("txair_max", "TX airtime max (%)", 3),
+         ("radio_on", "radio on (%)", 1)]
+DCOLS = [("qf_data", "queue: data", 1), ("qf_echo", "queue: echo", 1), ("qf_rpl", "queue: RPL", 1), ("qf_cmd", "queue: cmd", 1),
+         ("qf_other", "queue: other", 1), ("qf_root", "queue: at roots", 1),
+         ("na_data", "no ACK: data", 1), ("na_echo", "no ACK: echo", 1), ("na_rpl", "no ACK: RPL", 1), ("na_cmd", "no ACK: cmd", 1),
+         ("cl_data", "busy channel: data", 1), ("cl_echo", "busy channel: echo", 1), ("cl_rpl", "busy channel: RPL", 1), ("cl_cmd", "busy channel: cmd", 1),
+         ("air_data", "air data (B/s)", 1), ("air_echo", "air echo (B/s)", 1), ("air_rpl", "air RPL (B/s)", 1),
+         ("air_cmd", "air cmd (B/s)", 2), ("air_other", "air other (B/s)", 2), ("B_tel", "air telemetry (B/s)", 1)]
+RCOLS = [("switches", "parent changes seen in TEL", 1), ("sdn_moves", "SDN decisions", 1), ("pins", "PIN commands (renewals incl.)", 1),
+         ("pin_deliv", "PIN delivered (%)", 1),
+         ("conv_init", "initial balance (s)", 0), ("conv_flip", "balance after flip (s)", 0),
+         ("mig_frac", "nodes moved to surviving root (%)", 0), ("mig_max", "last node moved (s)", 0), ("mig_med", "median move (s)", 0),
+         ("pin_at_fail", "leases alive at controller failure", 1), ("pin_left", "of these: left the pinned parent after expiry", 1),
+         ("pin_left_med", "median time from expiry to leaving (s)", 0)]
+ACOLS = WCOLS + DCOLS
+COLS = ACOLS + RCOLS + [("sent", "sent", 0), ("got", "got", 0), ("miss", "miss", 0)]
 KNOWN = {"s1_base", "s2_sdn", "s3_base_flip", "s3_sdn_flip", "s4_base_kill", "s4_sdn_kill"}
 
 def fmt(m, s, n, nd, N):
@@ -217,31 +325,34 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--logs", default=V2 + "/results/logs")
     ap.add_argument("--out", default=V2 + "/results/analysis")
-    ap.add_argument("--all", action="store_true", help="etiketli/diger senaryo adlarini da dahil et")
+    ap.add_argument("--all", action="store_true", help="include tagged and other scenario names")
+    ap.add_argument("--no-fig", action="store_true", help="tables only")
+    ap.add_argument("--window", nargs="*", default=[], help="extra windows NAME:T0:T1 (s) for every run")
     a = ap.parse_args()
+    xw = [(w.split(":")[0], float(w.split(":")[1]), float(w.split(":")[2])) for w in a.window]
     os.makedirs(a.out, exist_ok=True)
     runs = defaultdict(dict)
-    for f in sorted(glob.glob(a.logs + "/s[1-4]_*_s[0-9]*.log")):
+    for f in sorted(glob.glob(a.logs + "/*_s[0-9]*.log")):
         m = re.match(r"(.+)_s(\d+)\.log$", os.path.basename(f))
         if not a.all and m.group(1) not in KNOWN:
-            print("DISLANDI (bilinen senaryo degil):", os.path.basename(f))
+            print("EXCLUDED (unknown scenario):", os.path.basename(f))
             continue
         R = parse(f)
         if not R["summ"]:
-            print("ATLANDI (SUMMARY yok, kosu bitmemis):", os.path.basename(f))
+            print("SKIPPED (no SUMMARY, run unfinished):", os.path.basename(f))
             continue
-        runs[m.group(1)][int(m.group(2))] = (R, run_metrics(m.group(1), R))
+        runs[m.group(1)][int(m.group(2))] = (R, run_metrics(m.group(1), R, xw))
     if not runs:
-        raise SystemExit("log bulunamadi: " + a.logs)
+        raise SystemExit("no log found: " + a.logs)
 
     # --- tablo ---
-    ORDER = {"all": 0, "pre": 1, "post": 2}
+    ORDER = {"all": 0, "pre": 1, "post": 2, "fail": 3, "ctrl": 3, "flips": 3}
     rows, table, rtable = [], {}, {}
     for scen in sorted(runs):
         labs = sorted({l for s_ in runs[scen].values() for l in s_[1]}, key=lambda l: ORDER.get(l, 9))
         for lab in labs:
             per = {s_: runs[scen][s_][1][lab] for s_ in sorted(runs[scen]) if lab in runs[scen][s_][1]}
-            table[f"{scen}:{lab}"] = {c: agg([per[s_].get(c) for s_ in per]) for c, _, _ in WCOLS}
+            table[f"{scen}:{lab}"] = {c: agg([per[s_].get(c) for s_ in per]) for c, _, _ in ACOLS}
             if scen not in rtable:
                 rtable[scen] = {c: agg([per[s_].get(c) for s_ in per]) for c, _, _ in RCOLS}
             for s_ in per:
@@ -255,15 +366,18 @@ def main():
         for key, d in tab.items():
             L.append(f"| {key} | " + " | ".join(fmt(*d[c], nd, N) for c, _, nd in cols) + " |")
         return L
-    lines = md(WCOLS, table, "senaryo:pencere") + [""] + md(RCOLS, rtable, "senaryo (kosu duzeyi)")
-    note = ("\n\nHucre: ortalama ± std (n/N: gecerli seed sayisi). '-': hesaplanamadi/yok (ornegin denge hic saglanmadi). "
-            "E, omur, TX gorev: en cok forward eden 1-hop dugum. 'R1'e gecen dugum': kok arizasindan once R2'de olan dugumlerin "
-            "R1'e ulasabilenlerinin orani; 'son gecen dugum' yalniz gecenler uzerinden.\n")
+    lines = (md(WCOLS, table, "scenario:window") + ["", "MAC drops (clients and roots) and bytes on air by class", ""] +
+             md(DCOLS, table, "scenario:window") + [""] + md(RCOLS, rtable, "scenario (run level)"))
+    note = ("\n\nCell: mean ± std (n/N: seeds with a value). '-': not measured or not applicable. Definitions: header of "
+            "scripts/analyze.py. Energy: not measured (radio always on under CSMA; the former 61.8 mW was a constant). "
+            "Windows: 'post' starts 120 s after a root failure (90 s after a flip); 'fail'/'ctrl'/'flips' start at the event.\n")
     open(a.out + "/summary.md", "w").write("\n".join(lines) + note)
     print("\n".join(lines))
-    print(f"\nyazildi: {a.out}/per_seed.csv, summary.md")
+    print(f"\nwritten: {a.out}/per_seed.csv, summary.md")
 
-    # --- grafik 1: Jain(t) ---
+    if a.no_fig:
+        return
+    # --- figure 1: Jain(t) ---
     groups = [("Statik 3x dengesizlik", ["s1_base", "s2_sdn"], None), ("Yuk tersine (600. sn)", ["s3_base_flip", "s3_sdn_flip"], "flip"),
               ("R2 kok ariza", ["s4_base_kill", "s4_sdn_kill"], "kill")]
     fig, axs = plt.subplots(1, 3, figsize=(16, 4), sharey=True)
@@ -305,10 +419,10 @@ def main():
         for ax in axs[n:]:
             ax.axis("off")
         fig.tight_layout(); fig.savefig(a.out + "/" + fname, dpi=150); plt.close(fig)
-    cw = {c: (c, t, nd) for c, t, nd in WCOLS}
+    cw = {c: (c, t, nd) for c, t, nd in ACOLS}
     cr = {c: (c, t, nd) for c, t, nd in RCOLS}
     bars([cw[c] for c in ("x1", "x2", "J")], table, "fig_root_load.png", 3)
-    bars([cw[c] for c in ("PDR", "delay_ms", "hop", "qdrop", "ctrl_pm", "txduty", "life_d")], table, "fig_metrics.png", 4)
+    bars([cw[c] for c in ("PDR", "delay_ms", "hop", "qdrop", "ctrl_pm", "txair", "J_off")], table, "fig_metrics.png", 4)
     bars([cr[c] for c in ("conv_init", "conv_flip", "mig_frac", "mig_max", "switches", "pins")], rtable, "fig_convergence.png", 3)
     print("grafikler: fig_jain_time.png, fig_root_load.png, fig_metrics.png, fig_convergence.png")
 

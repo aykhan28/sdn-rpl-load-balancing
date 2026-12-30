@@ -1,0 +1,625 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<simconf version="2023090101">
+  <simulation>
+    <title>s2_sdn_x50dnh3_s6</title>
+    <randomseed>6</randomseed>
+    <motedelay_us>0</motedelay_us>
+    <radiomedium>
+      org.contikios.cooja.radiomediums.UDGM
+      <transmitting_range>50.0</transmitting_range>
+      <interference_range>100.0</interference_range>
+      <success_ratio_tx>1.0</success_ratio_tx>
+      <success_ratio_rx>1.0</success_ratio_rx>
+    </radiomedium>
+    <events>
+      <logoutput>40000</logoutput>
+    </events>
+    <motetype>
+      org.contikios.cooja.contikimote.ContikiMoteType
+      <description>SDN server (v2)</description>
+      <source>/home/ayhan/sdn-rpl/v2/src_x50/udp-server.c</source>
+      <commands>$(MAKE) -j$(CPUS) udp-server.cooja TARGET=cooja</commands>
+      <moteinterface>org.contikios.cooja.interfaces.Position</moteinterface>
+      <moteinterface>org.contikios.cooja.interfaces.Battery</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiVib</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiMoteID</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiRS232</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiBeeper</moteinterface>
+      <moteinterface>org.contikios.cooja.interfaces.IPAddress</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiRadio</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiButton</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiPIR</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiClock</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiLED</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiCFS</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiEEPROM</moteinterface>
+      <moteinterface>org.contikios.cooja.interfaces.Mote2MoteRelations</moteinterface>
+      <moteinterface>org.contikios.cooja.interfaces.MoteAttributes</moteinterface>
+      <mote>
+        <interface_config>
+          org.contikios.cooja.interfaces.Position
+          <pos x="74.84196329956076" y="28.1716044454862" />
+        </interface_config>
+        <interface_config>
+          org.contikios.cooja.contikimote.interfaces.ContikiMoteID
+          <id>1</id>
+        </interface_config>
+      </mote>
+      <mote>
+        <interface_config>
+          org.contikios.cooja.interfaces.Position
+          <pos x="-17.83122862222379" y="25.060192764203723" />
+        </interface_config>
+        <interface_config>
+          org.contikios.cooja.contikimote.interfaces.ContikiMoteID
+          <id>2</id>
+        </interface_config>
+      </mote>
+    </motetype>
+    <motetype>
+      org.contikios.cooja.contikimote.ContikiMoteType
+      <description>SDN client (v2)</description>
+      <source>/home/ayhan/sdn-rpl/v2/src_x50/udp-client.c</source>
+      <commands>$(MAKE) -j$(CPUS) udp-client.cooja TARGET=cooja</commands>
+      <moteinterface>org.contikios.cooja.interfaces.Position</moteinterface>
+      <moteinterface>org.contikios.cooja.interfaces.Battery</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiVib</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiMoteID</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiRS232</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiBeeper</moteinterface>
+      <moteinterface>org.contikios.cooja.interfaces.IPAddress</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiRadio</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiButton</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiPIR</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiClock</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiLED</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiCFS</moteinterface>
+      <moteinterface>org.contikios.cooja.contikimote.interfaces.ContikiEEPROM</moteinterface>
+      <moteinterface>org.contikios.cooja.interfaces.Mote2MoteRelations</moteinterface>
+      <moteinterface>org.contikios.cooja.interfaces.MoteAttributes</moteinterface>
+      <mote>
+        <interface_config>
+          org.contikios.cooja.interfaces.Position
+          <pos x="129.2658701562906" y="55.00344789956794" />
+        </interface_config>
+        <interface_config>
+          org.contikios.cooja.contikimote.interfaces.ContikiMoteID
+          <id>3</id>
+        </interface_config>
+      </mote>
+      <mote>
+        <interface_config>
+          org.contikios.cooja.interfaces.Position
+          <pos x="-7.592946992401231" y="73.71621713626742" />
+        </interface_config>
+        <interface_config>
+          org.contikios.cooja.contikimote.interfaces.ContikiMoteID
+          <id>4</id>
+        </interface_config>
+      </mote>
+      <mote>
+        <interface_config>
+          org.contikios.cooja.interfaces.Position
+          <pos x="5.188632937408038" y="47.98004427671547" />
+        </interface_config>
+        <interface_config>
+          org.contikios.cooja.contikimote.interfaces.ContikiMoteID
+          <id>5</id>
+        </interface_config>
+      </mote>
+      <mote>
+        <interface_config>
+          org.contikios.cooja.interfaces.Position
+          <pos x="18.944534280444234" y="20.83126255881281" />
+        </interface_config>
+        <interface_config>
+          org.contikios.cooja.contikimote.interfaces.ContikiMoteID
+          <id>6</id>
+        </interface_config>
+      </mote>
+      <mote>
+        <interface_config>
+          org.contikios.cooja.interfaces.Position
+          <pos x="99.79942236081547" y="51.592712117856635" />
+        </interface_config>
+        <interface_config>
+          org.contikios.cooja.contikimote.interfaces.ContikiMoteID
+          <id>7</id>
+        </interface_config>
+      </mote>
+      <mote>
+        <interface_config>
+          org.contikios.cooja.interfaces.Position
+          <pos x="105.4664980473708" y="16.756717195272998" />
+        </interface_config>
+        <interface_config>
+          org.contikios.cooja.contikimote.interfaces.ContikiMoteID
+          <id>8</id>
+        </interface_config>
+      </mote>
+      <mote>
+        <interface_config>
+          org.contikios.cooja.interfaces.Position
+          <pos x="-40.891006997941396" y="6.881376634279576" />
+        </interface_config>
+        <interface_config>
+          org.contikios.cooja.contikimote.interfaces.ContikiMoteID
+          <id>9</id>
+        </interface_config>
+      </mote>
+      <mote>
+        <interface_config>
+          org.contikios.cooja.interfaces.Position
+          <pos x="53.14765068431127" y="51.59557963348241" />
+        </interface_config>
+        <interface_config>
+          org.contikios.cooja.contikimote.interfaces.ContikiMoteID
+          <id>10</id>
+        </interface_config>
+      </mote>
+      <mote>
+        <interface_config>
+          org.contikios.cooja.interfaces.Position
+          <pos x="110.82816912894737" y="86.90375080199456" />
+        </interface_config>
+        <interface_config>
+          org.contikios.cooja.contikimote.interfaces.ContikiMoteID
+          <id>11</id>
+        </interface_config>
+      </mote>
+      <mote>
+        <interface_config>
+          org.contikios.cooja.interfaces.Position
+          <pos x="-34.45275273183593" y="89.04252141960902" />
+        </interface_config>
+        <interface_config>
+          org.contikios.cooja.contikimote.interfaces.ContikiMoteID
+          <id>12</id>
+        </interface_config>
+      </mote>
+      <mote>
+        <interface_config>
+          org.contikios.cooja.interfaces.Position
+          <pos x="45.83311710753211" y="26.385315845404833" />
+        </interface_config>
+        <interface_config>
+          org.contikios.cooja.contikimote.interfaces.ContikiMoteID
+          <id>13</id>
+        </interface_config>
+      </mote>
+      <mote>
+        <interface_config>
+          org.contikios.cooja.interfaces.Position
+          <pos x="76.34253829786385" y="68.51044432317958" />
+        </interface_config>
+        <interface_config>
+          org.contikios.cooja.contikimote.interfaces.ContikiMoteID
+          <id>14</id>
+        </interface_config>
+      </mote>
+      <mote>
+        <interface_config>
+          org.contikios.cooja.interfaces.Position
+          <pos x="-39.09625112688437" y="61.85395140977238" />
+        </interface_config>
+        <interface_config>
+          org.contikios.cooja.contikimote.interfaces.ContikiMoteID
+          <id>15</id>
+        </interface_config>
+      </mote>
+      <mote>
+        <interface_config>
+          org.contikios.cooja.interfaces.Position
+          <pos x="23.481996140748887" y="92.75976829341761" />
+        </interface_config>
+        <interface_config>
+          org.contikios.cooja.contikimote.interfaces.ContikiMoteID
+          <id>16</id>
+        </interface_config>
+      </mote>
+    </motetype>
+  </simulation>
+  <plugin>
+    org.contikios.cooja.plugins.Visualizer
+    <plugin_config>
+      <moterelations>true</moterelations>
+      <skin>org.contikios.cooja.plugins.skins.IDVisualizerSkin</skin>
+      <skin>org.contikios.cooja.plugins.skins.GridVisualizerSkin</skin>
+      <skin>org.contikios.cooja.plugins.skins.TrafficVisualizerSkin</skin>
+      <skin>org.contikios.cooja.plugins.skins.UDGMVisualizerSkin</skin>
+      <viewport>1.8974484832947767 0.0 0.0 1.8974484832947767 125.21136295704623 70.7142927005698</viewport>
+    </plugin_config>
+    <bounds x="1" y="1" height="400" width="400" z="1" />
+  </plugin>
+  <plugin>
+    org.contikios.cooja.plugins.LogListener
+    <plugin_config>
+      <filter />
+      <formatted_time />
+      <coloring />
+    </plugin_config>
+    <bounds x="400" y="160" height="240" width="1308" />
+  </plugin>
+  <plugin>
+    org.contikios.cooja.plugins.TimeLine
+    <plugin_config>
+      <mote>0</mote>
+      <mote>1</mote>
+      <mote>2</mote>
+      <mote>3</mote>
+      <mote>4</mote>
+      <mote>5</mote>
+      <mote>6</mote>
+      <mote>7</mote>
+      <mote>8</mote>
+      <mote>9</mote>
+      <mote>10</mote>
+      <mote>11</mote>
+      <mote>12</mote>
+      <mote>13</mote>
+      <mote>14</mote>
+      <mote>15</mote>
+      <showRadioRXTX />
+      <showRadioHW />
+      <showLEDs />
+      <zoomfactor>500.0</zoomfactor>
+    </plugin_config>
+    <bounds x="0" y="759" height="166" width="1708" z="3" />
+  </plugin>
+  <plugin>
+    org.contikios.cooja.plugins.Notes
+    <plugin_config>
+      <notes>Enter notes here</notes>
+      <decorations>true</decorations>
+    </plugin_config>
+    <bounds x="400" y="0" height="160" width="1308" z="2" />
+  </plugin>
+<plugin>
+    org.contikios.cooja.plugins.ScriptRunner
+    <plugin_config>
+      <script>
+var CFG = {"EPOCH": 30, "WARMUP": 150, "J_TH": 0.9, "MARGIN": 0.02, "K": 1, "COOLDOWN": 240, "SETTLE": 60, "HOLD": 90, "LAMBDA": 0.02, "ALPHA": 0.5, "STALE": 120, "FAIL_DETECT": 30, "POLICY": "bn", "DR_TH": 0.2, "Q_TH": 8, "MU": 0.5, "BN_MIN": 0.3, "LAMBDA_BN": 0.1, "DNH": 1, "HOT_STRICT": 0, "EVAL": 90, "HARM_TOL": 0.1, "BL_TIME": 600, "MAX_FAIL": 2, "CALM": 300, "REVERT_HOLD": 5, "JAIN_CALM": 120, "CLIENTS": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], "NAME": "s2_sdn", "SDN": 1, "FLIP_AT": 0, "KILL_AT": 0, "DURATION": 900, "LOG": "/home/ayhan/sdn-rpl/v2/results/logs/s2_sdn_x50dnh3_s6.log"};
+var out = new java.io.BufferedWriter(new java.io.FileWriter(CFG.LOG));
+TIMEOUT(1020000);
+
+var T = 0, nlines = 0, done = false;
+var nodes = {}, rootCnt = {1: 0, 2: 0}, x = {1: 0, 2: 0}, rootAlive = {1: 0, 2: 0};
+var holdUntil = {}, flipAck = {}, flipTry = {}, flipSent = {}, q = [];
+var pins = {};
+var bl = {}, nfail = 0, bnStop = false, calmSince = -1;
+var nextEpoch = CFG.EPOCH, lastEpoch = 0, lockUntil = 0, nextCmd = 0, firstEpoch = true;
+var moves = 0, flipDone = false, killDone = false, failed = false, killT = -1, failT = -1;
+
+function pad(v, w) { var s = "" + v; while (s.length &lt; w) { s = "0" + s; } return s; }
+function stamp(t) {
+  var ms = Math.floor(t * 1000);
+  return pad(Math.floor(ms / 60000), 2) + ":" + pad(Math.floor((ms % 60000) / 1000), 2) + "." + pad(ms % 1000, 3);
+}
+function logLine(idv, text) {
+  out.write(stamp(T) + "\tID:" + idv + "\t" + text + "\n");
+  nlines++;
+  if (nlines % 200 == 0) { out.flush(); }
+}
+function f3(v) { return (Math.round(v * 1000) / 1000).toString(); }
+function parse(s) {
+  var o = {}, p = s.split(" ");
+  for (var i = 1; i &lt; p.length; i++) {
+    var e = p[i].indexOf("=");
+    if (e &gt; 0) {
+      var v = p[i].substring(e + 1);
+      o[p[i].substring(0, e)] = /^-?[0-9]+$/.test(v) ? parseInt(v, 10) : v;
+    }
+  }
+  return o;
+}
+function jain(a, b) { var q2 = a * a + b * b; return q2 &gt; 0 ? ((a + b) * (a + b)) / (2 * q2) : 1.0; }
+
+function handle(m, idv) {
+  if (idv == 1 || idv == 2) { rootAlive[idv] = T; }
+  if (m.indexOf("TEL ") === 0) {
+    var o = parse(m), s = o.src;
+    if (!nodes[s]) { nodes[s] = {dag: 0, par: 0, etx: 0, alt: 0, aetx: 255, rate: 0, cnt: 0, last: 0,
+                                 hop: 0, salt: 0, setx: 255, qn: 0, qsum: 0, qavg: 0, qd: -1, qd0: -1, dr: 0}; }
+    var nd = nodes[s];
+    nd.dag = o.dag; nd.par = o.par; nd.etx = o.etx; nd.alt = o.alt; nd.aetx = o.aetx;
+    nd.hop = o.hop; nd.salt = o.salt; nd.setx = o.setx; nd.qsum += o.q; nd.qn++; nd.qd = o.qd;
+    if (nd.qd0 &lt; 0) { nd.qd0 = o.qd; }
+    nd.last = T; nd.cnt++;
+    if (o.root == 1 || o.root == 2) { rootCnt[o.root]++; }
+  } else if (m.indexOf("ACT ") === 0) {
+    var a = parse(m);
+    if (a.type === "LOAD") { flipAck[a.src] = true; }
+    if (a.type === "PIN" &amp;&amp; a.res &lt; 0) {
+      holdUntil[a.src] = T + 2 * CFG.EPOCH;
+      delete pins[a.src];
+      logLine(0, "PINFAIL node=" + a.src + " res=" + a.res);
+    }
+  }
+}
+
+function enqueue(root, text) { q.push({root: root, text: text}); }
+function pump() {
+  if (q.length &gt; 0 &amp;&amp; T &gt;= nextCmd) {
+    var c = q.shift(), mt = sim.getMoteWithID(c.root);
+    if (mt) { write(mt, c.text + "\n"); logLine(0, "TX root=" + c.root + " cmd=" + c.text); }
+    nextCmd = T + 0.3;
+  }
+}
+
+/* c dugumu a dugumunun alt agacinda mi (c == a dahil) */
+function inSubtree(c, a) {
+  var g = 20;
+  while (c &amp;&amp; g-- &gt; 0) { if (c == a) { return true; } c = nodes[c] ? nodes[c].par : 0; }
+  return false;
+}
+function subtreeList(c) {
+  var res = [];
+  for (var k in nodes) { if (inSubtree(parseInt(k, 10), c)) { res.push(parseInt(k, 10)); } }
+  return res;
+}
+function subtreeRate(c) {
+  var s = 0, l = subtreeList(c);
+  for (var i = 0; i &lt; l.length; i++) { s += nodes[l[i]].rate; }
+  return s;
+}
+
+function decide(J) {
+  var o = x[1] &gt;= x[2] ? 1 : 2, u = 3 - o;
+  var xs = {1: x[1], 2: x[2]}, chosen = [];
+  for (var k = 0; k &lt; CFG.K; k++) {
+    var best = null;
+    for (var key in nodes) {
+      var c = parseInt(key, 10), nd = nodes[key];
+      if (nd.dag !== o || nd.alt === 0 || T - nd.last &gt; CFG.STALE) { continue; }
+      if (holdUntil[c] &amp;&amp; T &lt; holdUntil[c]) { continue; }
+      var a = nd.alt;
+      var altDag = (a === u) ? u : (nodes[a] &amp;&amp; T - nodes[a].last &lt; CFG.STALE ? nodes[a].dag : 0);
+      if (altDag !== u) { continue; }
+      var conflict = false;
+      for (var i = 0; i &lt; chosen.length; i++) {
+        if (inSubtree(c, chosen[i].node) || inSubtree(chosen[i].node, c) || inSubtree(a, chosen[i].node)) { conflict = true; }
+      }
+      if (conflict || inSubtree(a, c)) { continue; }
+      var S = subtreeRate(c);
+      if (S &lt;= 0) { continue; }
+      var Jn = jain(xs[o] - S, xs[u] + S);
+      var dEtx = Math.max(0, (nd.aetx - nd.etx) / 16.0);
+      var score = (Jn - jain(xs[o], xs[u])) - CFG.LAMBDA * dEtx;
+      if (score &gt;= CFG.MARGIN &amp;&amp; (best === null || score &gt; best.score)) {
+        best = {node: c, alt: a, S: S, Jn: Jn, score: score};
+      }
+    }
+    if (best === null) { break; }
+    xs[o] -= best.S; xs[u] += best.S;
+    chosen.push(best);
+  }
+  for (var j = 0; j &lt; chosen.length; j++) {
+    var b = chosen[j], sub = subtreeList(b.node);
+    enqueue(o, "PIN " + b.node + " " + b.alt + " " + CFG.HOLD);
+    pins[b.node] = {tgt: b.alt, sent: T, orig: nodes[b.node].par, t0: T, D0: sumDr(),
+                    ev: (CFG.POLICY === "bn" &amp;&amp; CFG.DNH) ? true : false};
+    for (var s2 = 0; s2 &lt; sub.length; s2++) { holdUntil[sub[s2]] = T + CFG.COOLDOWN; }
+    moves++;
+    logLine(0, "DEC node=" + b.node + " from=" + o + " to=" + u + " via=" + b.alt + " S=" + f3(b.S) +
+               " J=" + f3(J) + " Jn=" + f3(b.Jn) + " score=" + f3(b.score));
+  }
+  if (chosen.length &gt; 0) { lockUntil = T + CFG.SETTLE; }
+}
+
+/* Darbogaz-duyarli politika (POLICY=bn): sicak dugum = kuyruk kaybi hizi &gt; DR_TH veya ort. kuyruk &gt; Q_TH */
+function isHot(c) { var n = nodes[c]; return n ? (n.dr &gt; CFG.DR_TH || n.qavg &gt; CFG.Q_TH) : false; }
+function pathHot(a) {
+  var g = 20;
+  while (a &amp;&amp; a != 1 &amp;&amp; a != 2 &amp;&amp; g-- &gt; 0) { if (isHot(a) || !nodes[a]) { return true; } a = nodes[a].par; }
+  return false;
+}
+function hopOf(a) { return (a == 1 || a == 2) ? 0 : (nodes[a] ? nodes[a].hop : 99); }
+function dagOf(a) { return (a == 1 || a == 2) ? a : (nodes[a] &amp;&amp; T - nodes[a].last &lt; CFG.STALE ? nodes[a].dag : 0); }
+function hotList() {
+  var h = [];
+  for (var k in nodes) { var c = parseInt(k, 10); if (T - nodes[k].last &lt; CFG.STALE &amp;&amp; isHot(c)) { h.push(c); } }
+  h.sort(function (p, r) { return nodes[r].dr - nodes[p].dr; });
+  return h;
+}
+function decideBn(hot) {
+  var chosen = [];
+  for (var hi = 0; hi &lt; hot.length &amp;&amp; chosen.length &lt; CFG.K; hi++) {
+    var h = hot[hi], best = null;
+    for (var key in nodes) {
+      var c = parseInt(key, 10), nd = nodes[key];
+      if (c == h || !inSubtree(c, h) || T - nd.last &gt; CFG.STALE) { continue; }
+      if (holdUntil[c] &amp;&amp; T &lt; holdUntil[c]) { continue; }
+      var opts = [{a: nd.salt, e: nd.setx, kind: "same"}, {a: nd.alt, e: nd.aetx, kind: "oth"}];
+      for (var oi = 0; oi &lt; 2; oi++) {
+        var a = opts[oi].a;
+        if (!a || a == nd.par || inSubtree(a, c) || inSubtree(a, h) || pathHot(a) || !dagOf(a)) { continue; }
+        if (CFG.DNH &amp;&amp; bl[a] &amp;&amp; T &lt; bl[a]) { continue; }
+        var conflict = false;
+        for (var i = 0; i &lt; chosen.length; i++) {
+          if (inSubtree(c, chosen[i].node) || inSubtree(chosen[i].node, c) || inSubtree(a, chosen[i].node)) { conflict = true; }
+        }
+        if (conflict) { continue; }
+        var S = subtreeRate(c);
+        if (S &lt;= 0) { continue; }
+        var dh = hopOf(a) + 1 - nd.hop;
+        var dEtx = Math.max(0, (opts[oi].e - nd.etx) / 16.0);
+        var score = S * (1 - CFG.MU * Math.max(0, dh)) - CFG.LAMBDA_BN * dEtx;
+        if (score &gt;= CFG.BN_MIN &amp;&amp; (best === null || score &gt; best.score)) {
+          best = {node: c, alt: a, S: S, dh: dh, kind: opts[oi].kind, hot: h, score: score, from: nd.dag, to: dagOf(a)};
+        }
+      }
+    }
+    if (best !== null) { chosen.push(best); }
+  }
+  for (var j = 0; j &lt; chosen.length; j++) {
+    var b = chosen[j], sub = subtreeList(b.node);
+    enqueue(b.from, "PIN " + b.node + " " + b.alt + " " + CFG.HOLD);
+    pins[b.node] = {tgt: b.alt, sent: T, orig: nodes[b.node].par, t0: T, D0: sumDr(), ev: CFG.DNH ? true : false};
+    for (var s2 = 0; s2 &lt; sub.length; s2++) { holdUntil[sub[s2]] = T + CFG.COOLDOWN; }
+    moves++;
+    logLine(0, "DEC node=" + b.node + " from=" + b.from + " to=" + b.to + " via=" + b.alt + " S=" + f3(b.S) +
+               " kind=" + b.kind + " hot=" + b.hot + " dh=" + b.dh + " score=" + f3(b.score) + " policy=bn");
+  }
+  if (chosen.length &gt; 0) { lockUntil = T + CFG.SETTLE; }
+}
+
+/* "Zarar verme" (DNH): hedef isinirsa veya toplam kuyruk kaybi artarsa geri al, hedefi kara listeye al;
+   MAX_FAIL zararli hamleden sonra bn yonlendirmesini durdur (CALM sn sicak nokta yoksa sifirla) */
+function sumDr() {
+  var d = 0;
+  for (var k in nodes) { if (T - nodes[k].last &lt; CFG.STALE) { d += nodes[k].dr; } }
+  return d;
+}
+function revert(c, reason, nocount) {
+  var p = pins[c], nd = nodes[c];
+  delete pins[c];
+  if (!p) { return; }
+  if (nd &amp;&amp; nd.dag &amp;&amp; p.orig &amp;&amp; p.orig != p.tgt) { enqueue(nd.dag, "PIN " + c + " " + p.orig + " " + CFG.REVERT_HOLD); }
+  bl[p.tgt] = T + CFG.BL_TIME;
+  holdUntil[c] = T + CFG.COOLDOWN;
+  if (!nocount) { nfail++; }
+  logLine(0, "REVERT node=" + c + " via=" + p.tgt + " orig=" + p.orig + " reason=" + reason + " D0=" + f3(p.D0) +
+             " D=" + f3(sumDr()) + " nfail=" + nfail);
+  if (nfail &gt;= CFG.MAX_FAIL &amp;&amp; !bnStop) {
+    bnStop = true; logLine(0, "BNSTOP nfail=" + nfail);
+    for (var k in pins) { if (pins[k].ev) { revert(parseInt(k, 10), "stop", true); } }
+  }
+}
+function checkHarm() {
+  for (var k in pins) {
+    var c = parseInt(k, 10), p = pins[k];
+    if (CFG.DNH &amp;&amp; pathHot(p.tgt) &amp;&amp; (CFG.HOT_STRICT || sumDr() &gt; p.D0 * (1 + CFG.HARM_TOL) + 0.05)) {
+      revert(c, "hotpath"); continue;
+    }
+    if (!CFG.DNH &amp;&amp; pathHot(p.tgt)) {
+      logLine(0, "UNPIN node=" + c + " via=" + p.tgt + " reason=hotpath");
+      delete pins[k]; holdUntil[c] = T + CFG.COOLDOWN; continue;
+    }
+    if (CFG.DNH &amp;&amp; p.ev &amp;&amp; T - p.t0 &gt;= CFG.EVAL) {
+      var D = sumDr();
+      if (D &gt; p.D0 * (1 + CFG.HARM_TOL) + 0.05) { revert(c, "harm"); }
+      else { p.ev = false; logLine(0, "KEEP node=" + c + " via=" + p.tgt + " D0=" + f3(p.D0) + " D=" + f3(D)); }
+    }
+  }
+}
+
+/* Pin = kira (lease): HOLD sn gecerli, denetleyici her karar periyodunda yeniler.
+   Denetleyici/kok susarsa yenileme durur ve dugum standart RPL'ye kendiliginden doner. */
+function renewPins() {
+  for (var k in pins) {
+    var c = parseInt(k, 10), nd = nodes[c];
+    if (T - pins[k].sent &lt; CFG.EPOCH - 1 || !nd || !nd.dag || T - nd.last &gt; CFG.STALE) { continue; }
+    enqueue(nd.dag, "PIN " + c + " " + pins[k].tgt + " " + CFG.HOLD);
+    pins[k].sent = T;
+  }
+}
+
+function epoch() {
+  var dt = T - lastEpoch;
+  lastEpoch = T;
+  if (dt &lt;= 0) { return; }
+  for (var r = 1; r &lt;= 2; r++) {
+    var inst = rootCnt[r] / dt;
+    x[r] = firstEpoch ? inst : CFG.ALPHA * inst + (1 - CFG.ALPHA) * x[r];
+    rootCnt[r] = 0;
+  }
+  for (var k in nodes) {
+    var nd = nodes[k], ir = nd.cnt / dt;
+    nd.rate = firstEpoch ? ir : CFG.ALPHA * ir + (1 - CFG.ALPHA) * nd.rate;
+    nd.cnt = 0;
+    if (nd.qd &gt;= 0 &amp;&amp; nd.qd0 &gt;= 0) {
+      var idr = ((nd.qd - nd.qd0 + 65536) % 65536) / dt;
+      nd.dr = CFG.ALPHA * idr + (1 - CFG.ALPHA) * nd.dr; nd.qd0 = nd.qd;
+    }
+    if (nd.qn &gt; 0) { nd.qavg = CFG.ALPHA * (nd.qsum / nd.qn) + (1 - CFG.ALPHA) * nd.qavg; }
+    nd.qsum = 0; nd.qn = 0;
+  }
+  firstEpoch = false;
+  var J = jain(x[1], x[2]);
+  logLine(0, "CTL x1=" + f3(x[1]) + " x2=" + f3(x[2]) + " J=" + f3(J) + " moves=" + moves + " failed=" + (failed ? 1 : 0));
+  var healthy = (T - rootAlive[1] &lt; 25) &amp;&amp; (T - rootAlive[2] &lt; 25);
+  var hot = (CFG.POLICY === "bn") ? hotList() : [];
+  for (var hh = 0; hh &lt; hot.length; hh++) {
+    logLine(0, "HOT node=" + hot[hh] + " dr=" + f3(nodes[hot[hh]].dr) + " q=" + f3(nodes[hot[hh]].qavg));
+  }
+  if (CFG.POLICY === "bn" &amp;&amp; CFG.SDN &amp;&amp; healthy &amp;&amp; !failed) {
+    checkHarm();
+    if (hot.length &gt; 0) { calmSince = -1; }
+    else if (calmSince &lt; 0) { calmSince = T; }
+    else if (T - calmSince &gt;= CFG.CALM &amp;&amp; (nfail &gt; 0 || bnStop)) {
+      nfail = 0; bnStop = false; logLine(0, "BNRESUME calm=" + f3(T - calmSince));
+    }
+  }
+  var ready = CFG.SDN &amp;&amp; healthy &amp;&amp; !failed &amp;&amp; T &gt;= CFG.WARMUP &amp;&amp; T &gt;= lockUntil;
+  if (ready &amp;&amp; hot.length &gt; 0) { if (!bnStop) { decideBn(hot); } }
+  else if (ready &amp;&amp; J &lt; CFG.J_TH &amp;&amp; (CFG.POLICY !== "bn" ||
+           (!bnStop &amp;&amp; calmSince &gt;= 0 &amp;&amp; T - calmSince &gt;= CFG.JAIN_CALM))) { decide(J); }
+  if (CFG.SDN &amp;&amp; healthy &amp;&amp; !failed) { renewPins(); }
+}
+
+function sendLoad(c) {
+  var root = (nodes[c] &amp;&amp; nodes[c].dag) ? nodes[c].dag : 1;
+  enqueue(root, "LOAD " + c + " 1");
+  flipTry[c] = (flipTry[c] || 0) + 1;
+  flipSent[c] = T;
+}
+function startFlip() {
+  flipDone = true;
+  logLine(0, "EVENT flip loads");
+  for (var i = 0; i &lt; CFG.CLIENTS.length; i++) { sendLoad(CFG.CLIENTS[i]); }
+}
+function retryFlip() {
+  for (var i = 0; i &lt; CFG.CLIENTS.length; i++) {
+    var c = CFG.CLIENTS[i];
+    if (!flipAck[c] &amp;&amp; T - flipSent[c] &gt; 15 &amp;&amp; flipTry[c] &lt; 6) { sendLoad(c); }
+  }
+}
+function killRoot() {
+  killDone = true; killT = T;
+  var mt = sim.getMoteWithID(2);
+  if (mt) { sim.removeMote(mt); }
+  logLine(0, "EVENT kill root=2");
+}
+function onFail() {
+  failed = true; failT = T;
+  pins = {};
+  logLine(0, "FAIL_DETECT root=2 delay=" + f3(T - killT));
+  if (!CFG.SDN) { return; }
+  for (var k in nodes) {
+    var nd = nodes[k], a = nd.alt;
+    if (nd.dag === 2 &amp;&amp; a !== 0 &amp;&amp; (a === 1 || (nodes[a] &amp;&amp; nodes[a].dag === 1))) {
+      enqueue(1, "PIN " + k + " " + a + " " + CFG.HOLD);
+    }
+  }
+}
+
+function tick() {
+  if (CFG.FLIP_AT &gt; 0 &amp;&amp; !flipDone &amp;&amp; T &gt;= CFG.FLIP_AT) { startFlip(); }
+  if (flipDone) { retryFlip(); }
+  if (CFG.KILL_AT &gt; 0 &amp;&amp; !killDone &amp;&amp; T &gt;= CFG.KILL_AT) { killRoot(); }
+  if (killDone &amp;&amp; !failed &amp;&amp; T - rootAlive[2] &gt; CFG.FAIL_DETECT) { onFail(); }
+  if (T &gt;= nextEpoch) { epoch(); nextEpoch += CFG.EPOCH; }
+  pump();
+}
+
+while (true) {
+  T = time / 1000000;
+  var m = String(msg);
+  if (!done) {
+    logLine(id, m);
+    handle(m, id);
+    tick();
+    if (T &gt;= CFG.DURATION) {
+      logLine(0, "SUMMARY scenario=" + CFG.NAME + " moves=" + moves + " x1=" + f3(x[1]) + " x2=" + f3(x[2]) +
+                 " J=" + f3(jain(x[1], x[2])) + " fail_detect=" + (failT &lt; 0 ? -1 : f3(failT - killT)));
+      out.flush(); out.close(); done = true;
+      log.testOK();
+    }
+  }
+  YIELD();
+}
+</script>
+      <active>true</active>
+    </plugin_config>
+    <bounds x="610" y="1" height="400" width="600" z="0" />
+  </plugin></simconf>

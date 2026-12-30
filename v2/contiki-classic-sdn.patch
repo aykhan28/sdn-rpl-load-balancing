@@ -1,22 +1,107 @@
 diff --git a/os/net/mac/csma/csma-output.c b/os/net/mac/csma/csma-output.c
-index 830379a3b..36443747b 100644
+index 830379a3b..fb0c0f80c 100644
 --- a/os/net/mac/csma/csma-output.c
 +++ b/os/net/mac/csma/csma-output.c
-@@ -57,6 +57,9 @@
+@@ -57,6 +57,53 @@
  /* Log configuration */
  #include "sys/log.h"
  #define LOG_MODULE "CSMA"
 +
-+/* SDN: kuyruk tasmasi nedeniyle dusen paket sayaci */
++/* SDN: packets rejected at enqueue time, all traffic classes (carried in the telemetry) */
 +uint16_t sdn_csma_drops = 0;
++
++/* SDN measurement: per-class MAC counters. They are only read by the
++ * application for logging and never influence forwarding.
++ * Classes: 0 data (node->root), 1 echo (root->node, 4 B), 2 RPL control,
++ * 3 SDN command (root->node, 5 B), 4 other. */
++#include "net/ipv6/uip.h"
++#include "net/ipv6/uipbuf.h"
++#include "net/ipv6/uip-icmp6.h"
++#define SDN_NCLASS 5
++#define SDN_PORT_SERVER 5678
++#define SDN_PORT_CLIENT 8765
++uint32_t sdn_mac_qfull[SDN_NCLASS];   /* dropped at enqueue: queue or buffer full */
++uint32_t sdn_mac_noack[SDN_NCLASS];   /* given up after the last retry without ACK */
++uint32_t sdn_mac_coll[SDN_NCLASS];    /* given up after the last busy-channel attempt */
++uint32_t sdn_mac_txframes[SDN_NCLASS];/* frames put on air, retransmissions included */
++uint32_t sdn_mac_txbytes[SDN_NCLASS]; /* MAC bytes put on air (without PHY header and FCS) */
++
++/* Called synchronously from the IPv6 output path, so uip_buf still holds the packet. */
++static uint8_t
++sdn_classify(void)
++{
++  uint8_t proto = 0;
++  uint8_t *h;
++  if(uip_len < UIP_IPH_LEN) {
++    return 4;
++  }
++  h = uipbuf_get_last_header(uip_buf, uip_len, &proto);
++  if(h == NULL) {
++    return 4;
++  }
++  if(proto == UIP_PROTO_ICMP6) {
++    return ((struct uip_icmp_hdr *)h)->type == ICMP6_RPL ? 2 : 4;
++  }
++  if(proto == UIP_PROTO_UDP) {
++    struct uip_udp_hdr *u = (struct uip_udp_hdr *)h;
++    if(u->destport == UIP_HTONS(SDN_PORT_SERVER)) {
++      return 0;
++    }
++    if(u->destport == UIP_HTONS(SDN_PORT_CLIENT)) {
++      return uip_ntohs(u->udplen) == UIP_UDPH_LEN + 5 ? 3 : 1;
++    }
++  }
++  return 4;
++}
  #define LOG_LEVEL LOG_LEVEL_MAC
  
  /* Constants of the IEEE 802.15.4 standard */
-@@ -521,6 +524,7 @@ csma_output_packet(mac_callback_t sent, void *ptr)
+@@ -94,6 +141,7 @@ struct qbuf_metadata {
+   mac_callback_t sent;
+   void *cptr;
+   uint8_t max_transmissions;
++  uint8_t sdn_class;
+ };
+ 
+ /* Every neighbor has its own packet queue */
+@@ -205,6 +253,11 @@ send_one_packet(struct neighbor_queue *n, struct packet_queue *q)
+       ret = MAC_TX_COLLISION;
+     } else {
+ 
++      if(q->ptr != NULL) {
++        uint8_t cls = ((struct qbuf_metadata *)q->ptr)->sdn_class;
++        sdn_mac_txframes[cls]++;
++        sdn_mac_txbytes[cls] += packetbuf_totlen();
++      }
+       switch(NETSTACK_RADIO.transmit(packetbuf_totlen())) {
+       case RADIO_TX_OK:
+         if(is_broadcast) {
+@@ -338,6 +391,11 @@ tx_done(int status, struct packet_queue *q, struct neighbor_queue *n)
+   sent = metadata->sent;
+   cptr = metadata->cptr;
+   ntx = n->transmissions;
++  if(status == MAC_TX_NOACK) {
++    sdn_mac_noack[metadata->sdn_class]++;
++  } else if(status == MAC_TX_COLLISION) {
++    sdn_mac_coll[metadata->sdn_class]++;
++  }
+ 
+   LOG_INFO("packet sent to ");
+   LOG_INFO_LLADDR(&n->addr);
+@@ -488,6 +546,7 @@ csma_output_packet(mac_callback_t sent, void *ptr)
+               metadata->max_transmissions = CSMA_MAX_FRAME_RETRIES + 1;
+             }
+             metadata->sent = sent;
++            metadata->sdn_class = sdn_classify();
+             metadata->cptr = ptr;
+             list_add(n->packet_queue, q);
+ 
+@@ -521,6 +580,8 @@ csma_output_packet(mac_callback_t sent, void *ptr)
    } else {
      LOG_WARN("could not allocate neighbor, dropping packet\n");
    }
 +  sdn_csma_drops++;
++  sdn_mac_qfull[sdn_classify()]++;
    mac_call_sent_callback(sent, ptr, MAC_TX_QUEUE_FULL, 1);
  }
  /*---------------------------------------------------------------------------*/

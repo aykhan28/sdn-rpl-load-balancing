@@ -23,6 +23,7 @@ uint16_t sdn_csma_drops __attribute__((weak));
 static struct simple_udp_connection udp_conn;
 static uint32_t tx_count, rx_count, missed_tx_count;
 static uint8_t load_mode, flip_done;
+static uint32_t tx_by_root[3];   /* packets sent, by the root (ID 1..3) of the DAG used */
 
 PROCESS(udp_client_process, "UDP client");
 AUTOSTART_PROCESSES(&udp_client_process);
@@ -31,7 +32,7 @@ AUTOSTART_PROCESSES(&udp_client_process);
 static clock_time_t
 current_interval(void)
 {
-  int group_a = (node_id < 32) && ((SDN_GROUP_A_MASK >> node_id) & 1UL);
+  int group_a = (node_id < 64) && (((uint64_t)SDN_GROUP_A_MASK >> node_id) & 1U);
   int heavy = load_mode ? !group_a : group_a;
   return heavy ? SDN_FAST_INTERVAL : SDN_SLOW_INTERVAL;
 }
@@ -91,7 +92,8 @@ print_stat(void)
 {
   energest_flush();
   printf("STAT src=%u t=%lu stx=%lu srx=%lu miss=%lu icmp_s=%lu icmp_r=%lu "
-         "fwd=%lu ipdrop=%lu qdrop=%u sw=%lu es=%lu cpu=%lu lpm=%lu etx=%lu erx=%lu\n",
+         "fwd=%lu ipdrop=%lu qdrop=%u sw=%lu es=%lu cpu=%lu lpm=%lu etx=%lu erx=%lu"
+         " st=%lu,%lu,%lu" SDN_MAC_FMT "\n",
          node_id, (unsigned long)clock_seconds(),
          (unsigned long)tx_count, (unsigned long)rx_count,
          (unsigned long)missed_tx_count,
@@ -107,7 +109,9 @@ print_stat(void)
          (unsigned long)energest_type_time(ENERGEST_TYPE_CPU),
          (unsigned long)energest_type_time(ENERGEST_TYPE_LPM),
          (unsigned long)energest_type_time(ENERGEST_TYPE_TRANSMIT),
-         (unsigned long)energest_type_time(ENERGEST_TYPE_LISTEN));
+         (unsigned long)energest_type_time(ENERGEST_TYPE_LISTEN),
+         (unsigned long)tx_by_root[0], (unsigned long)tx_by_root[1],
+         (unsigned long)tx_by_root[2], SDN_MAC_ARGS);
 }
 /*---------------------------------------------------------------------------*/
 static void
@@ -160,18 +164,32 @@ PROCESS_THREAD(udp_client_process, ev, data)
     }
 
     if(etimer_expired(&send_timer)) {
-      if(SDN_FLIP_AT_S > 0 && !flip_done && clock_seconds() >= SDN_FLIP_AT_S) {
+      if(SDN_FLIP_AT_S > 0 && SDN_FLIP_EVERY_S == 0 && !flip_done && clock_seconds() >= SDN_FLIP_AT_S) {
         load_mode = 1;
         flip_done = 1;
         printf("ACT src=%u type=LOAD mode=1 t=%lu\n",
                node_id, (unsigned long)clock_seconds());
       }
 
+#if SDN_FLIP_EVERY_S > 0
+      if(clock_seconds() >= SDN_FLIP_AT_S) {
+        uint8_t m = (((clock_seconds() - SDN_FLIP_AT_S) / SDN_FLIP_EVERY_S) & 1) ? 0 : 1;
+        if(m != load_mode) {
+          load_mode = m;
+          printf("ACT src=%u type=LOAD mode=%u t=%lu\n",
+                 node_id, load_mode, (unsigned long)clock_seconds());
+        }
+      }
+#endif
+
       if(NETSTACK_ROUTING.node_is_reachable() &&
          NETSTACK_ROUTING.get_root_ipaddr(&dest)) {
         build_payload(buf);
         simple_udp_sendto(&udp_conn, buf, SDN_PAYLOAD_LEN, &dest);
         tx_count++;
+        if(dest.u8[15] >= 1 && dest.u8[15] <= 3) {
+          tx_by_root[dest.u8[15] - 1]++;
+        }
       } else if(tx_count > 0) {
         missed_tx_count++;
       }

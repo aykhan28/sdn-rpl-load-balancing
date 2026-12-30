@@ -6,18 +6,20 @@
 #include "net/ipv6/uip-ds6.h"
 #include "dev/serial-line.h"
 #include "sys/node-id.h"
+#include "sys/energest.h"
 #include <stdio.h>
 #include <string.h>
 #include "sdn-telemetry.h"
 
 #define UDP_CLIENT_PORT 8765
 #define UDP_SERVER_PORT 5678
-#define MAXN 32
+#define MAXN SDN_MAXN
 
 static struct simple_udp_connection udp_conn;
 static uip_ipaddr_t node_addr[MAXN];
 static uint8_t node_known[MAXN];
 static uint32_t rx_total, cmd_total;
+extern uint16_t sdn_csma_drops;
 
 PROCESS(udp_server_process, "UDP server (SDN root)");
 AUTOSTART_PROCESSES(&udp_server_process);
@@ -57,7 +59,9 @@ udp_rx_callback(struct simple_udp_connection *c,
          data[SDN_O_FWD], data[SDN_O_MODE],
          (unsigned long)clock_seconds());
 
+#if SDN_ECHO
   simple_udp_sendto(&udp_conn, data, 4, sender_addr);
+#endif
 }
 /*---------------------------------------------------------------------------*/
 /* Dugume komut gonder (PIN veya LOAD) */
@@ -125,11 +129,17 @@ PROCESS_THREAD(udp_server_process, ev, data)
     if(ev == serial_line_event_message && data != NULL) {
       handle_serial((const char *)data);
     } else if(ev == PROCESS_EVENT_TIMER && etimer_expired(&rstat_timer)) {
-      printf("RSTAT root=%u t=%lu rx=%lu cmd=%lu icmp_s=%lu icmp_r=%lu ipsent=%lu iprecv=%lu\n",
+      energest_flush();
+      printf("RSTAT root=%u t=%lu rx=%lu cmd=%lu icmp_s=%lu icmp_r=%lu ipsent=%lu iprecv=%lu"
+             " qdrop=%u etx=%lu erx=%lu es=%lu" SDN_MAC_FMT "\n",
              node_id, (unsigned long)clock_seconds(),
              (unsigned long)rx_total, (unsigned long)cmd_total,
              (unsigned long)uip_stat.icmp.sent, (unsigned long)uip_stat.icmp.recv,
-             (unsigned long)uip_stat.ip.sent, (unsigned long)uip_stat.ip.recv);
+             (unsigned long)uip_stat.ip.sent, (unsigned long)uip_stat.ip.recv,
+             (unsigned)sdn_csma_drops,
+             (unsigned long)energest_type_time(ENERGEST_TYPE_TRANSMIT),
+             (unsigned long)energest_type_time(ENERGEST_TYPE_LISTEN),
+             (unsigned long)ENERGEST_SECOND, SDN_MAC_ARGS);
       etimer_reset(&rstat_timer);
     }
   }

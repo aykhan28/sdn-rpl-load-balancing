@@ -7,8 +7,9 @@ A centralized SDN controller balances traffic between two RPL roots (R1, R2) ser
 packet; the roots forward it to the controller over their serial ports. When the Jain
 fairness index of the root loads drops below a threshold, the controller selects a
 border node and pins it to a parent in the other DODAG with a soft-state lease
-(`HOLD = 90 s`, renewed every epoch). If the controller fails, leases expire and nodes
-fall back to stock MRHOF. A Do-No-Harm variant (DNH-SDN) guards against congestion
+(`HOLD = 90 s`, renewed every epoch). If the controller fails, leases are designed to
+expire so that nodes fall back to stock MRHOF; this has not been verified by an experiment yet (planned: S-F in
+`../docs/PHASE1_EXPERIMENT_PLAN.md`). A Do-No-Harm variant (DNH-SDN) guards against congestion
 in high-load regimes.
 
 ## Layout
@@ -73,6 +74,20 @@ ONLY=s2_sdn TAG=x50dnh3 MS_ARGS="--src v2/src_x50 --tag x50dnh3 --set POLICY=bn"
 
 Results from Assignment 1 (before 2026-12-30) are kept unchanged in `results/legacy-2026-12/`.
 To re-analyze those logs, pass `--logs v2/results/legacy-2026-12/logs` and a separate `--out` directory.
+
+## Phase 1 measurement additions
+
+- `STAT`/`RSTAT` carry per-class MAC counters (data, echo, RPL, SDN command, other): `mq` queue-full drops, `mn` drops after the last
+  retry without ACK, `mc` drops on a busy channel, `mf`/`mb` frames/bytes on air; `st` packets sent per root. The telemetry payload
+  and the controller are unchanged: with the new fields removed, logs are byte-identical to the previous firmware.
+- `scripts/analyze.py` reports offered and delivered Jain, PDR by send time without clipping, duplicates, control bytes on air and TX airtime.
+  Energy is not measured (radio always on under CSMA).
+- `scripts/paired_stats.py`: seed-paired exact Wilcoxon, bootstrap CI, Holm correction. With 3 seeds p cannot be below 0.25.
+- `scripts/make_regime.sh` accepts `ECHO`, `FLIP_AT`/`FLIP_EVERY` and `BIG` variants; `scripts/make_topology.py` generates topologies;
+  `scripts/phase1_matrix.py` defines and runs the experiment matrix; `scripts/log_checks.py` checks the archived logs.
+- `scripts/regenerate_csc.py` rebuilt all Assignment 1 scenarios with the current generator; originals are in
+  `results/legacy-2026-12/sims/`. Runs tagged `dnh2`, `bn1`, `dnh` or `bn` used earlier controller revisions, so rebuilt files with these tags need not
+  reproduce the archived logs.
 
 ## Scenarios
 

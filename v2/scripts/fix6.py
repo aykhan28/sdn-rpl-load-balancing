@@ -7,6 +7,7 @@ Kullanim:
   python3 fix6.py [--logs DIR] [--out DIR] [--s4 BASE SDN] [--conv AD ...]
 """
 import argparse
+from collections import defaultdict
 import csv
 import glob
 import math
@@ -140,6 +141,7 @@ def analyze_s4(logs_dir, base_scen, sdn_scen):
     all_stats = {base_scen: [], sdn_scen: []}
     an_stats = {base_scen: [], sdn_scen: []}
 
+    seed_diffs = defaultdict(list)   # node differences grouped by seed; the seed is the unit of inference
     pooled_diffs = []
     pooled_total_pairs = 0
     an_diffs_note = []
@@ -184,6 +186,7 @@ def analyze_s4(logs_dir, base_scen, sdn_scen):
             diff = (vs - vb) if (vb is not None and vs is not None) else None
             if diff is not None:
                 pooled_diffs.append(diff)
+                seed_diffs[s].append(diff)
             a2_node_rows.append([
                 s, n,
                 "gecemedi" if vb is None else fmt_num(vb, 2),
@@ -270,7 +273,8 @@ def analyze_s4(logs_dir, base_scen, sdn_scen):
     md.append("")
 
     # Havuzlanmis esli fark + Wilcoxon
-    md.append("### ORTAK Kume Havuzlanmis Esli Fark (sdn - base) ve Wilcoxon Testi")
+    # Nodes of one run are not independent, so the test uses one value (median difference) per seed.
+    md.append("### Common set: paired difference (sdn - base), Wilcoxon on per-seed medians")
     if pooled_diffs:
         d_mean = mean(pooled_diffs)
         d_sd = stdev(pooled_diffs) if len(pooled_diffs) > 1 else 0.0
@@ -279,23 +283,22 @@ def analyze_s4(logs_dir, base_scen, sdn_scen):
         w_str = "scipy kurulu degil"
         if scipy_wilcoxon is not None:
             try:
-                res = scipy_wilcoxon(pooled_diffs)
+                res = scipy_wilcoxon([median(v) for v in seed_diffs.values()])
                 w_stat, w_p = float(res.statistic), float(res.pvalue)
                 w_str = f"W = {w_stat:.1f}, p = {w_p:.4f}"
             except ValueError as e:
                 w_str = f"hesaplanamadi ({e})"
         md.append(
-            f"- Gecerli esli cift sayisi: **n = {len(pooled_diffs)}/{pooled_total_pairs}** "
-            f"(her iki kosuda da gecen ortak dugum-seed ciftleri)"
+            f"- Node pairs: {len(pooled_diffs)}/{pooled_total_pairs} (descriptive only); test units: **n = {len(seed_diffs)} seeds**"
         )
-        md.append(f"- Ortalama fark (sdn - base): **{d_mean:+.2f} ± {d_sd:.2f} s** (medyan: **{d_med:+.2f} s**)")
-        md.append(f"- Wilcoxon isaretli sira testi (cift yonlu): **{w_str}**")
+        md.append(f"- Mean difference over node pairs (sdn - base): **{d_mean:+.2f} ± {d_sd:.2f} s** (median: **{d_med:+.2f} s**)")
+        md.append(f"- Wilcoxon signed-rank test, two-sided, seed level: **{w_str}**")
         add_csv("A2_wilcoxon", f"{sdn_scen}-{base_scen}", "ORTAK_pooled", "all", "", "n_pairs", len(pooled_diffs))
         add_csv("A2_wilcoxon", f"{sdn_scen}-{base_scen}", "ORTAK_pooled", "all", "", "mean_diff", d_mean)
         add_csv("A2_wilcoxon", f"{sdn_scen}-{base_scen}", "ORTAK_pooled", "all", "", "std_diff", d_sd)
         add_csv("A2_wilcoxon", f"{sdn_scen}-{base_scen}", "ORTAK_pooled", "all", "", "median_diff", d_med)
-        add_csv("A2_wilcoxon", f"{sdn_scen}-{base_scen}", "ORTAK_pooled", "all", "", "wilcoxon_W", w_stat)
-        add_csv("A2_wilcoxon", f"{sdn_scen}-{base_scen}", "ORTAK_pooled", "all", "", "wilcoxon_p", w_p)
+        add_csv("A2_wilcoxon", f"{sdn_scen}-{base_scen}", "ORTAK_seed_median", "all", "", "wilcoxon_W", w_stat)
+        add_csv("A2_wilcoxon", f"{sdn_scen}-{base_scen}", "ORTAK_seed_median", "all", "", "wilcoxon_p", w_p)
     else:
         md.append("- Her iki kosuda da gecen ortak dugum cifti yok; esli fark ve Wilcoxon hesaplanamadi.")
     md.append("")

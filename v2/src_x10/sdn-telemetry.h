@@ -24,6 +24,30 @@
 #define SDN_RSTAT_PERIOD (10 * CLOCK_SECOND)
 #endif
 
+/* Root echo (4 B) for every data packet: 1 = original behaviour */
+#ifndef SDN_ECHO
+#define SDN_ECHO 1
+#endif
+/* > 0: toggle the load profile locally every N s, starting at SDN_FLIP_AT_S */
+#ifndef SDN_FLIP_EVERY_S
+#define SDN_FLIP_EVERY_S 0
+#endif
+#ifndef SDN_MAXN
+#define SDN_MAXN 32
+#endif
+
+/* Measurement counters kept by the csma-output.c patch (see there for the classes) */
+#define SDN_NCLASS 5
+extern uint32_t sdn_mac_qfull[SDN_NCLASS], sdn_mac_noack[SDN_NCLASS], sdn_mac_coll[SDN_NCLASS];
+extern uint32_t sdn_mac_txframes[SDN_NCLASS], sdn_mac_txbytes[SDN_NCLASS];
+#define SDN_L5(a) (unsigned long)(a)[0], (unsigned long)(a)[1], (unsigned long)(a)[2], \
+                  (unsigned long)(a)[3], (unsigned long)(a)[4]
+/* Lists are ordered data,echo,rpl,cmd,other */
+#define SDN_MAC_FMT " mq=%lu,%lu,%lu,%lu,%lu mn=%lu,%lu,%lu,%lu,%lu mc=%lu,%lu,%lu,%lu,%lu" \
+                    " mf=%lu,%lu,%lu,%lu,%lu mb=%lu,%lu,%lu,%lu,%lu"
+#define SDN_MAC_ARGS SDN_L5(sdn_mac_qfull), SDN_L5(sdn_mac_noack), SDN_L5(sdn_mac_coll), \
+                     SDN_L5(sdn_mac_txframes), SDN_L5(sdn_mac_txbytes)
+
 /* Komutlar (root -> dugum), 5 bayt: [tip][arg][arg2_lo][arg2_hi][nonce]
  * PIN : arg = yeni ebeveyn ID, arg2 = hold (sn)
  * LOAD: arg = yuk modu (0 normal, 1 tersine) */

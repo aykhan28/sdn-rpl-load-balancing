@@ -1,0 +1,27 @@
+{
+ "kind": "grid25",
+ "seed": 2,
+ "tries": 1,
+ "clients": 25,
+ "root_distance": 170,
+ "tx": 50.0,
+ "side_r1": 13,
+ "side_r2": 12,
+ "eq": [
+  4,
+  6,
+  23,
+  25,
+  27
+ ],
+ "border": [
+  4,
+  6,
+  23,
+  25,
+  27
+ ],
+ "max_hop": 3,
+ "max_degree": 8,
+ "mean_degree": 5.8
+}

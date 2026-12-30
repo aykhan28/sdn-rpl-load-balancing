@@ -1,0 +1,26 @@
+{
+ "kind": "rand25lo",
+ "seed": 101,
+ "tries": 1,
+ "clients": 25,
+ "root_distance": 110,
+ "tx": 50.0,
+ "side_r1": 13,
+ "side_r2": 12,
+ "eq": [
+  15,
+  27
+ ],
+ "border": [
+  4,
+  11,
+  12,
+  15,
+  18,
+  22,
+  27
+ ],
+ "max_hop": 2,
+ "max_degree": 10,
+ "mean_degree": 6.7
+}

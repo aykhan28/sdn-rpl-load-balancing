@@ -131,7 +131,22 @@ twice, and the roots themselves become transmitters. This penalises SDN in a way
 
 ## 4. Size and time
 
-To be filled from the pilot run times (timing only).
+Run times were measured in the pilot with 6 parallel runs on this machine (8 threads, 7.6 GB RAM). The 10-25 s per run of Phase 0
+holds only for K = 1. Values marked * were not measured and are extrapolated from neighbouring loads.
+
+| Group | Cells | Runs | Seconds per run | Wall time, 6 parallel | Status |
+|---|---|---|---|---|---|
+| S-A | 12 | 360 | 150-200 (K = 30, 60*) | 3.0 h | core |
+| S-B | 8 | 240 | 25 clients: 210-285, low load 150*; 50 clients: 245 / 650 | 2.9 h | core |
+| S-C | 5 | 150 | K = 45: 235; K = 10: 60* | 0.9 h | core |
+| S-E | 4 | 120 | K = 1: 18; K = 45: 180 | 0.6 h | core |
+| S-F | 3 | 70 | K = 1: 18; K = 45: 100-180 | 0.2 h | core |
+| **Core** | **32** | **940** | | **about 7.6 h** | |
+| S-D | 6 | 180 | 325-360 (1500 s simulated) | 3.0 h | optional |
+| **Matrix** | **38** | **1120** | | **about 10.6 h** | |
+| `ECHO=0` | 4 | 120 | 185* | 1.0 h | optional, not in the matrix yet |
+
+Expected log volume: about 5-6 GB (git-ignored).
 
 ## 5. Proposal for the SIU paper
 
@@ -155,3 +170,30 @@ The existing Jain-SDN and DNH arms stay unchanged as references. Every item is a
 
 Ablation: reference Jain-SDN; reference + one switch (P1-P6); all switches; all minus one. Parameters of P1 (`L_H`, `L_Q`) are fixed on separate
 tuning seeds that are never used for evaluation.
+
+## 7. Pilot (seed 101) and open decisions
+
+Added after the pilot; sections 1-6 were committed before it (only the time table was filled in afterwards). The pilot has one seed per cell and
+supports **no performance statement**. Hypotheses, parameters and decision rules were not changed.
+
+- 52 of 52 runs finished: 48 with the final runner, 4 with an earlier version that started Gradle for each run.
+- Checks: packets sent per root add up to all packets sent in the nine runs examined. In the S-A runs examined the MAC counters
+  explain the lost data packets (7440 lost, 7450 MAC drops).
+- **Corrected analysis (not the firmware):** parent changes counted from telemetry in arrival order were inflated under congestion, because
+  packets overtake each other (119 instead of 7 in one run). They are now ordered by sequence number; the reported metric is `sw` from
+  the RPL counter. Parent-change counts of the archived *congested* runs in `legacy-2026-12` carry this error.
+- **Added metrics:** `loss_res`, data lost outside the MAC. It is large only in runs whose clients often had no reachable root
+  (`grid25` K = 25, `rand50hi` K = 12, part of S-D), which is consistent with forwarders lacking a route; the exact place of loss is not measured.
+  `pin_etx`, share of pinned samples above the MRHOF limit, needed for C2.
+
+Properties of the design that the pilot made visible. They are **not** changed without a decision:
+
+1. **S-B load imbalance is not controlled.** The generator does not constrain how many clients lie on each side. For seeds 11-20 the nominal
+   offered Jain (from side sizes only) is >= 0.90 in 5 of 40 topologies; there the controller is not expected to act and the pairs tend to be ties.
+   Recommendation: add the constraint "nominal Jain <= 0.85" to the generator before the main runs. It uses graph data only.
+2. **S-F at K = 45, DNH:** the pilot run had no live lease at 450 s, so F1 may have few usable runs in this arm. F1 is evaluated on runs with at least
+   one live lease and that number is reported.
+3. **DNH at K = 1** made the same decisions as Jain-SDN in the pilot, as in Assignment 1 (no hot spot). Dropping it at K = 1 would save 30 short runs
+   (under 2 minutes in total), so it is kept.
+4. **`ECHO=0`** arm: section 3.
+5. **Three roots:** Phase 2 or not at all.

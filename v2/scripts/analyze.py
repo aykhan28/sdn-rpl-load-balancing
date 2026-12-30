@@ -217,13 +217,16 @@ def window_metrics(R, t0, t1):
             M["cl_" + nm] = cc[i] + rc[i]
             M["air_" + nm] = (cb[i] + rb[i]) / TC
         M["qf_root"] = sum(rq)
+        # data packets lost without a MAC drop (e.g. forwarder without a route); negative: a frame was
+        # delivered although its last ACK was lost
+        M["loss_res"] = M["sent"] - M["got"] - sum(M[k + "_data"] for k in ("qf", "na", "cl"))
         M["B_tel"] = TEL_BYTES * (cf[0] + rf[0]) / TC
         M["B_ctl"] = M["air_rpl"] + M["air_cmd"] + M["B_tel"]
         M["sw"] = sum(at(ss, lambda s: s["sw"], t1) - at(ss, lambda s: s["sw"], t0) for ss in R["stat"].values())
     else:
         for nm in CLASSES:
             M.update({"qf_" + nm: nan, "na_" + nm: nan, "cl_" + nm: nan, "air_" + nm: nan})
-        M.update(qf_root=nan, B_tel=nan, B_ctl=nan)
+        M.update(qf_root=nan, loss_res=nan, B_tel=nan, B_ctl=nan)
         M["sw"] = sum(at(ss, lambda s: s["sw"], t1) - at(ss, lambda s: s["sw"], t0) for ss in R["stat"].values())
     # radio: share of time transmitting (mean and maximum over the clients), share of time on
     tx, on = [], []
@@ -239,14 +242,23 @@ def run_metrics(scen, R, extra_win=()):
     out = {}
     sw = 0
     for n, ds in R["by_src"].items():
-        seq = [(d["dag"], d["par"]) for d in ds]
+        # by sequence number: packets that overtake each other under congestion would fake extra changes
+        seq = [(d["dag"], d["par"]) for d in sorted(ds, key=lambda d: d["seq"])]
         sw += sum(1 for a, b in zip(seq, seq[1:]) if a != b)
     tx = [p for p in R["pintx"] if p[0] <= R["tend"] - 5]
     ackd = 0
     for i, (t, c, a) in enumerate(tx):
         lim = min([u[0] for u in tx[i + 1:] if u[1] == c][:1] + [t + 30])
         ackd += any(t <= x[0] < lim and x[1] == c and x[2] == a for x in R["pinact"])
-    extra = dict(pin_deliv=100.0 * ackd / len(tx) if tx else None, switches=sw, sdn_moves=len(R["dec"]), pins=len(R["pin"]),
+    # leases confirmed by the node: share of its TEL samples on the pinned parent with ETX > 8 (128 = MRHOF limit)
+    n_on = n_over = 0
+    seen = set()
+    for t, c, par, hold, res in R["pinact"]:
+        if res >= 0:
+            for d in R["by_src"][c]:
+                if t <= d["t"] < t + hold and d["par"] == par and (c, d["seq"]) not in seen:
+                    seen.add((c, d["seq"])); n_on += 1; n_over += d["etx"] > 128
+    extra = dict(pin_etx=100.0 * n_over / n_on if n_on else None, pin_deliv=100.0 * ackd / len(tx) if tx else None, switches=sw, sdn_moves=len(R["dec"]), pins=len(R["pin"]),
                  conv_init=conv_time(R, 150, ev_time(R, "flip") or ev_time(R, "kill") or R["tend"], need_drop=False))
     f = ev_time(R, "flip")
     extra["conv_flip"] = conv_time(R, f, R["tend"]) if f else None
@@ -300,13 +312,13 @@ WCOLS = [("x1", "R1 delivered (pkt/s)", 2), ("x2", "R2 delivered (pkt/s)", 2), (
          ("qdrop", "client queue drops", 1), ("txair", "TX airtime mean (%)", 3), ("txair_max", "TX airtime max (%)", 3),
          ("radio_on", "radio on (%)", 1)]
 DCOLS = [("qf_data", "queue: data", 1), ("qf_echo", "queue: echo", 1), ("qf_rpl", "queue: RPL", 1), ("qf_cmd", "queue: cmd", 1),
-         ("qf_other", "queue: other", 1), ("qf_root", "queue: at roots", 1),
+         ("qf_other", "queue: other", 1), ("qf_root", "queue: at roots", 1), ("loss_res", "data lost outside the MAC", 0),
          ("na_data", "no ACK: data", 1), ("na_echo", "no ACK: echo", 1), ("na_rpl", "no ACK: RPL", 1), ("na_cmd", "no ACK: cmd", 1),
          ("cl_data", "busy channel: data", 1), ("cl_echo", "busy channel: echo", 1), ("cl_rpl", "busy channel: RPL", 1), ("cl_cmd", "busy channel: cmd", 1),
          ("air_data", "air data (B/s)", 1), ("air_echo", "air echo (B/s)", 1), ("air_rpl", "air RPL (B/s)", 1),
          ("air_cmd", "air cmd (B/s)", 2), ("air_other", "air other (B/s)", 2), ("B_tel", "air telemetry (B/s)", 1)]
 RCOLS = [("switches", "parent changes seen in TEL", 1), ("sdn_moves", "SDN decisions", 1), ("pins", "PIN commands (renewals incl.)", 1),
-         ("pin_deliv", "PIN delivered (%)", 1),
+         ("pin_deliv", "PIN delivered (%)", 1), ("pin_etx", "pinned samples with ETX > 8 (%)", 2),
          ("conv_init", "initial balance (s)", 0), ("conv_flip", "balance after flip (s)", 0),
          ("mig_frac", "nodes moved to surviving root (%)", 0), ("mig_max", "last node moved (s)", 0), ("mig_med", "median move (s)", 0),
          ("pin_at_fail", "leases alive at controller failure", 1), ("pin_left", "of these: left the pinned parent after expiry", 1),

@@ -15,6 +15,7 @@ Metric definitions (Phase 1):
 """
 import argparse, csv, glob, math, os, re
 from collections import defaultdict
+from multiprocessing import Pool
 from statistics import mean, median, stdev
 import matplotlib
 matplotlib.use("Agg")
@@ -333,27 +334,44 @@ def fmt(m, s, n, nd, N):
     base = f"{m:.{nd}f}" + (f" ± {s:.{nd}f}" if N > 1 else "")
     return base + (f" ({n}/{N})" if n < N else "")
 
+def job(a):
+    """One log -> metrics only (the parsed log is dropped, so large matrices fit into memory)."""
+    f, scen, xw = a
+    R = parse(f)
+    return run_metrics(scen, R, xw) if R["summ"] else None
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--logs", default=V2 + "/results/logs")
     ap.add_argument("--out", default=V2 + "/results/analysis")
     ap.add_argument("--all", action="store_true", help="include tagged and other scenario names")
     ap.add_argument("--no-fig", action="store_true", help="tables only")
+    ap.add_argument("--match", default="", help="regular expression on the log name")
+    ap.add_argument("--jobs", type=int, default=1, help="parallel parsers; only with --no-fig")
     ap.add_argument("--window", nargs="*", default=[], help="extra windows NAME:T0:T1 (s) for every run")
     a = ap.parse_args()
     xw = [(w.split(":")[0], float(w.split(":")[1]), float(w.split(":")[2])) for w in a.window]
     os.makedirs(a.out, exist_ok=True)
     runs = defaultdict(dict)
+    todo = []
     for f in sorted(glob.glob(a.logs + "/*_s[0-9]*.log")):
         m = re.match(r"(.+)_s(\d+)\.log$", os.path.basename(f))
+        if not re.search(a.match, os.path.basename(f)):
+            continue
         if not a.all and m.group(1) not in KNOWN:
             print("EXCLUDED (unknown scenario):", os.path.basename(f))
             continue
-        R = parse(f)
-        if not R["summ"]:
+        todo.append((f, m.group(1), int(m.group(2))))
+    if a.no_fig:
+        with Pool(a.jobs) as pool:
+            res = pool.map(job, [(f, sc, xw) for f, sc, _ in todo], chunksize=1)
+    else:
+        res = [(R, run_metrics(sc, R, xw)) if R["summ"] else None for R, sc in ((parse(f), sc) for f, sc, _ in todo)]
+    for (f, sc, seed), v in zip(todo, res):
+        if v is None:
             print("SKIPPED (no SUMMARY, run unfinished):", os.path.basename(f))
-            continue
-        runs[m.group(1)][int(m.group(2))] = (R, run_metrics(m.group(1), R, xw))
+        else:
+            runs[sc][seed] = (None, v) if a.no_fig else v
     if not runs:
         raise SystemExit("no log found: " + a.logs)
 

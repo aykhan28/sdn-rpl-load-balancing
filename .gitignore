@@ -40,3 +40,6 @@ bare_conf.tex
 
 # --- OS noise ---
 .DS_Store
+
+# --- Generated scenarios of the full matrix (recreate: phase1_matrix.py write) ---
+v2/sims/phase1/

@@ -6,6 +6,9 @@ roots and the structural constraints hold. On the unit-disk graph with radius --
 distances of a client to R1 and R2:
   border  clients with |h1 - h2| <= 1  (changing the DODAG costs at most one hop)
   eq      clients with h1 == h2        (an equal-hop alternative in the other DODAG exists)
+The nominal offered load must be imbalanced: with n1 heavy clients on the R1 side (weight 3) and n2 light ones
+on the R2 side (weight 1), jain(3 n1, n2) <= MAX_NOMINAL_JAIN. A rejected candidate is replaced by the next one of
+the same seed's random stream, so topologies that already satisfied the rule are unchanged by it.
 Clients closer to R1 get odd IDs and clients closer to R2 get even IDs, so firmware variants built with
 BIG=1 (odd IDs = heavy group) always produce an R1-heavy load. Selection never looks at simulation results.
 """
@@ -14,6 +17,7 @@ import xml.etree.ElementTree as ET
 from collections import deque
 
 V2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MAX_NOMINAL_JAIN = 0.85      # the controller acts below J_TH = 0.90; see docs/PHASE1_EXPERIMENT_PLAN.md
 # kind: clients, area (m), root distance (m), allowed eq and border counts
 KINDS = {
     "grid25":   dict(n=25, w=120, h=120, d=170, eq=(1, 25), border=(4, 25), grid=5),
@@ -65,10 +69,13 @@ def generate(kind, seed, tx=50.0, tries=20000):
         s2 = [i for i in c if i not in s1]
         if max(len(s1), len(s2)) > 30:
             continue
+        nj = (3 * len(s1) + len(s2)) ** 2 / (2 * (9 * len(s1) ** 2 + len(s2) ** 2))
+        if nj > MAX_NOMINAL_JAIN:
+            continue
         ids = {0: 1, 1: 2}
         ids.update({i: 3 + 2 * j for j, i in enumerate(s1)}); ids.update({i: 4 + 2 * j for j, i in enumerate(s2)})
         deg = [sum(1 for b in range(len(pos)) if b != a and math.dist(pos[a], pos[b]) <= tx) for a in range(len(pos))]
-        meta = dict(kind=kind, seed=seed, tries=t, clients=k["n"], root_distance=k["d"], tx=tx, side_r1=len(s1), side_r2=len(s2),
+        meta = dict(kind=kind, seed=seed, tries=t, clients=k["n"], root_distance=k["d"], tx=tx, side_r1=len(s1), side_r2=len(s2), nominal_jain=round(nj, 3),
                     eq=sorted(ids[i] for i in eq), border=sorted(ids[i] for i in bd),
                     max_hop=max(min(h1[i], h2[i]) for i in c), max_degree=max(deg), mean_degree=round(sum(deg) / len(deg), 1))
         return {ids[i]: pos[i] for i in range(len(pos))}, meta

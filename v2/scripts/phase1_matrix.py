@@ -3,6 +3,7 @@
 
   phase1_matrix.py list                       cells, run counts, estimated time
   phase1_matrix.py run --pilot [--jobs 4]     pilot cells only, seed 101 (never part of the analysis seeds)
+  phase1_matrix.py write --groups SA             (re)create the scenario files without running them
   phase1_matrix.py run --groups SA SB [--jobs 4] [--seeds 1 2 ...]     full matrix (needs approval)
 Finished runs (SUMMARY in the log) are skipped. Logs: v2/results/<phase1|pilot1>/logs.
 """
@@ -39,6 +40,9 @@ for i in (100, 75, 50):                                                         
 for kd, ks in (("grid25", (10, 25)), ("rand25lo", (10, 25)), ("rand25hi", (10, 25)), ("rand50hi", (5, 12))):   # S-B topology
     for k in ks:
         CELLS.append(cell("SB", f"sb_{kd}_x{k}", k, pilot=k == ks[1] or kd == "rand50hi", suffix="big", env=dict(BIG="1"), topo=kd))
+for i in (100, 50):                                                                      # S-X robustness of S-A without the root echo
+    for k in (45, 80):
+        CELLS.append(cell("SX", f"sx_i{i}_x{k}", k, suffix="e0", env=dict(ECHO="0"), intr=i))
 for k in (10, 45):                                                                       # S-C lossy links (rx 1.0, K=45 is S-A)
     for rx in (1.0, 0.9, 0.7):
         if (k, rx) != (45, 1.0):
@@ -131,7 +135,7 @@ def run_one(cmd, name, simdir, logdir, tmo, stall):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["list", "run"]); ap.add_argument("--pilot", action="store_true")
+    ap.add_argument("cmd", choices=["list", "run", "write"]); ap.add_argument("--pilot", action="store_true")
     ap.add_argument("--groups", nargs="+"); ap.add_argument("--cells", help="regular expression on cell names")
     ap.add_argument("--seeds", type=int, nargs="+"); ap.add_argument("--jobs", type=int, default=4)
     a = ap.parse_args()
@@ -148,11 +152,14 @@ def main():
         print("total runs:", sum(t[1] for t in tot.values()))
         return
     if not a.pilot and not a.groups:
-        ap.error("run needs --pilot or --groups")
+        ap.error("run/write needs --pilot or --groups")
     tag = "pilot1" if a.pilot else "phase1"
     simdir, logdir = f"{V2}/sims/{tag}", f"{V2}/results/{tag}/logs"
     os.makedirs(simdir, exist_ok=True); os.makedirs(logdir, exist_ok=True)
     seeds = a.seeds or ([PILOT_SEED] if a.pilot else SEEDS)
+    if a.cmd == "write":        # scenario files only (they are not tracked for the full matrix)
+        print(sum(1 for s in seeds for c in cells for arm in c["arms"] if write_run(c, arm, s, simdir, logdir)), "files in", simdir)
+        return
     # Firmware is built once per source directory before any parallel start: concurrent first builds would race.
     for d, c in {src_dir(c): c for c in cells}.items():
         if not os.path.isdir(d):

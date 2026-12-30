@@ -197,3 +197,55 @@ Properties of the design that the pilot made visible. They are **not** changed w
    (under 2 minutes in total), so it is kept.
 4. **`ECHO=0`** arm: section 3.
 5. **Three roots:** Phase 2 or not at all.
+
+## 8. Amendment before the main runs (approved by the user)
+
+Committed before any run of the main matrix. Section 1-6 hypotheses and decision rules stay as they are.
+
+### 8.1 Nominal imbalance filter in S-B
+**Rule:** a topology is accepted only if its nominal offered Jain, `jain(3 n1, n2)` with n1 heavy clients on the R1 side and n2 light clients on
+the R2 side, is <= 0.85. **Reason:** the controller acts only below J_TH = 0.90. A topology that is balanced by construction gives the controller nothing to
+do, so its pair is a tie that says nothing about the hypothesis. The margin of 0.05 allows for the difference between nominal and realised load.
+The rule uses side sizes only, no simulation result. **Consequence for claims:** S-B results hold for imbalanced loads, not for arbitrary topologies.
+
+A rejected candidate is replaced by the next candidate of the same seed, so all 40 topologies remain. The other 30 are unchanged.
+The pilot notes counted 5 topologies at >= 0.90; the approved threshold of 0.85 rejects 10:
+
+| Topology | R1/R2 side | nominal Jain | >= 0.90 | replacement R1/R2 side | nominal Jain |
+|---|---|---|---|---|---|
+| grid25_t19 | 11/14 | 0.860 | no | 12/13 | 0.819 |
+| grid25_t20 | 10/15 | 0.900 | yes | 12/13 | 0.819 |
+| rand25lo_t13 | 11/14 | 0.860 | no | 12/13 | 0.819 |
+| rand25lo_t14 | 8/17 | 0.972 | yes | 15/10 | 0.712 |
+| rand25lo_t18 | 9/16 | 0.939 | yes | 14/11 | 0.745 |
+| rand25hi_t13 | 9/16 | 0.939 | yes | 16/9 | 0.681 |
+| rand25hi_t16 | 10/15 | 0.900 | yes | 13/12 | 0.781 |
+| rand25hi_t20 | 11/14 | 0.860 | no | 12/13 | 0.819 |
+| rand50hi_t12 | 22/28 | 0.860 | no | 25/25 | 0.800 |
+| rand50hi_t18 | 21/29 | 0.880 | no | 24/26 | 0.819 |
+
+### 8.2 S-B by number of equal-hop alternatives
+Groups, fixed from the generated topologies: **low** 1-2 (`rand25lo`, n = 10), **mid** 5-7 (`grid25` and `rand25hi`, n = 20), **high** 8-10 (`rand50hi`,
+n = 10), separately for the lower and the higher load. Tests: PDR of each SDN arm vs `base` per group (6 tests per arm, one family per arm).
+**Limitation:** the groups coincide with the topology kind, and `high` also differs in network size and root distance, so a difference
+between groups cannot be attributed to the number of equal-hop alternatives alone. The cleanest contrast is `rand25lo` vs `rand25hi`.
+
+### 8.3 S-E: moves towards the dead root
+The defect (Phase 2 item P6) is **not** fixed. It is measured as follows, for each SDN run:
+- *new move:* a `DEC` with `to` = killed root after the kill, and whether the node confirmed it (ACT res = 0);
+- *renewal:* a PIN sent after the kill whose target is the dead root or a node whose last reported DODAG is that of the dead root;
+- *effect:* PDR in the `fail` window, SDN minus `base`, for seeds with and without a confirmed new move, and the share of packets lost by the
+  re-pinned nodes themselves during the 90 s after the move, against the same nodes and seeds in `base`.
+This is descriptive: without a fixed controller there is no counterfactual, and the kill phase, which decides whether an epoch falls into the
+undetected interval, is set by the seed.
+
+### 8.4 Added group S-X: no echo
+`ECHO=0` for INT {100, 50} m x K {45, 80}, 3 arms, 10 seeds = 120 runs. Own families (4 tests per arm), plus the difference of
+differences against the same S-A cells: does removing the echo change the SDN effect?
+
+### 8.5 Order and size
+S-A, S-X, S-B, S-C, S-E, S-F, and S-D last: 1240 runs. Three roots: Phase 2.
+
+### 8.6 Limitation: ACT is read from the serial port
+The controller learns about rejected PINs (`PINFAIL`) from the client's own serial output, not over the network. In a real deployment this feedback
+would cost traffic and could be lost, so the SDN arms are slightly favoured. PIN delivery figures use the same output as ground truth.

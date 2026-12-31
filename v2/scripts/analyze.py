@@ -62,8 +62,8 @@ def parse(path):
             R["dec"].append(t)
         elif msg.startswith("TX ") and "cmd=PIN" in msg:
             R["pin"].append(t)
-            w = msg.split("cmd=PIN ")[1].split()
-            R["pintx"].append((t, int(w[0]), int(w[1])))
+            w = re.search(r"cmd=PINA? (\d+) (\d+)", msg)     # PINA: Phase-2 PIN with in-band ACK
+            R["pintx"].append((t, int(w.group(1)), int(w.group(2))))
         elif msg.startswith("ACT ") and "type=PIN" in msg:
             d = kv(msg)
             R["pinact"].append((t, d["src"], d["par"], d["hold"], d["res"]))

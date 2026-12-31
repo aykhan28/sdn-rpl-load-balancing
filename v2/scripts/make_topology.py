@@ -24,6 +24,9 @@ KINDS = {
     "rand25lo": dict(n=25, w=190, h=110, d=110, eq=(0, 2), border=(4, 25)),
     "rand25hi": dict(n=25, w=190, h=110, d=110, eq=(5, 25), border=(4, 25)),
     "rand50hi": dict(n=50, w=270, h=150, d=160, eq=(8, 50), border=(8, 50)),
+    # Phase 2 density sweep: the same 50 clients and constraints as rand50hi in a larger / smaller area
+    "rand50sp": dict(n=50, w=330, h=185, d=195, eq=(8, 50), border=(8, 50)),
+    "rand50dn": dict(n=50, w=220, h=120, d=130, eq=(8, 50), border=(8, 50)),
 }
 
 

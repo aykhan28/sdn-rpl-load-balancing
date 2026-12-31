@@ -27,6 +27,10 @@ DEFAULTS = dict(EPOCH=30, WARMUP=150, J_TH=0.90, MARGIN=0.02, K=1, COOLDOWN=240,
                 POLICY="jain", DR_TH=0.2, Q_TH=8, MU=0.5, BN_MIN=0.3, LAMBDA_BN=0.1,
                 DNH=1, HOT_STRICT=0, EVAL=90, HARM_TOL=0.1, BL_TIME=600, MAX_FAIL=2, CALM=300, REVERT_HOLD=5, JAIN_CALM=120,
                 KILL_ROOT=2, CTRL_FAIL_AT=0, FLIP_LOCAL=0, FLIP_EVERY=0,
+                # Phase 2 switches (all 0 = Phase 1 behaviour, byte for byte). See docs/PHASE2_PLAN.md.
+                P1=0, P2=0, P3=0, P4=0, P5=0, P6=0, P8=0, SAFE_KILL=0,
+                MU_J=0.05, P2_ETX=32, ACK_TO=6, ACK_TRY=3, P6_SILENT=12,
+                P8_MIN=0.05, P8_I0=1.0, P8_WRX=0.75,
                 CLIENTS=list(range(3, 17)))
 
 JS = r'''
@@ -80,10 +84,12 @@ function handle(m, idv) {
     if (nd.qd0 < 0) { nd.qd0 = o.qd; }
     nd.last = T; nd.cnt++;
     if (o.root == 1 || o.root == 2) { rootCnt[o.root]++; }
+  } else if (m.indexOf("RACT ") === 0) {
+    if (CFG.P4) { onAck(parse(m)); }
   } else if (m.indexOf("ACT ") === 0) {
     var a = parse(m);
     if (a.type === "LOAD") { flipAck[a.src] = true; }
-    if (a.type === "PIN" && a.res < 0) {
+    if (a.type === "PIN" && a.res < 0 && !CFG.P4) {
       holdUntil[a.src] = T + 2 * CFG.EPOCH;
       delete pins[a.src];
       logLine(0, "PINFAIL node=" + a.src + " res=" + a.res);
@@ -99,6 +105,42 @@ function pump() {
     nextCmd = T + 0.3;
   }
 }
+
+/* Phase 2 helpers. Every PIN goes through sendPin: with P4 it asks for an in-band ACK (PINA). */
+function sendPin(root, c, tgt, hold) {
+  enqueue(root, (CFG.P4 ? "PINA " : "PIN ") + c + " " + tgt + " " + hold);
+  if (CFG.P4 && pins[c] && pins[c].tgt == tgt) { pins[c].acked = false; pins[c].ackDue = T + CFG.ACK_TO; pins[c].tries = 1; pins[c].root = root; }
+}
+function onAck(a) {
+  var p = pins[a.src];
+  logLine(0, "ACK node=" + a.src + " par=" + a.par + " res=" + a.res);
+  if (!p || p.tgt != a.par) { return; }
+  p.acked = true;
+  if (a.res < 0) {
+    holdUntil[a.src] = T + 2 * CFG.EPOCH;
+    delete pins[a.src];
+    logLine(0, "PINFAIL node=" + a.src + " res=" + a.res);
+  }
+}
+function checkAcks() {
+  for (var k in pins) {
+    var p = pins[k], c = parseInt(k, 10);
+    if (p.acked || p.ackDue === undefined || T < p.ackDue) { continue; }
+    if (p.tries < CFG.ACK_TRY) {
+      enqueue(p.root, "PINA " + c + " " + p.tgt + " " + CFG.HOLD);
+      p.tries++; p.ackDue = T + CFG.ACK_TO;
+      logLine(0, "ACKRETRY node=" + c + " try=" + p.tries);
+    } else {
+      delete pins[k]; holdUntil[c] = T + 2 * CFG.EPOCH;
+      logLine(0, "ACKLOST node=" + c + " via=" + p.tgt);
+    }
+  }
+}
+function rootOk(r) { return (r == 1 || r == 2) && T - rootAlive[r] < CFG.P6_SILENT; }
+/* P2: the controller only pins over a link whose ETX (x16, as reported) is at most P2_ETX */
+function linkOk(e) { return !CFG.P2 || (e > 0 && e <= CFG.P2_ETX); }
+/* P6: never move a node towards a DODAG whose root has been silent for P6_SILENT s */
+function targetOk(a) { return !CFG.P6 || rootOk(dagOf(a)); }
 
 /* c dugumu a dugumunun alt agacinda mi (c == a dahil) */
 function inSubtree(c, a) {
@@ -134,11 +176,14 @@ function decide(J) {
         if (inSubtree(c, chosen[i].node) || inSubtree(chosen[i].node, c) || inSubtree(a, chosen[i].node)) { conflict = true; }
       }
       if (conflict || inSubtree(a, c)) { continue; }
+      if (!linkOk(nd.aetx) || !targetOk(a)) { continue; }
+      if ((CFG.P1 || CFG.P5) && pathHot(a)) { continue; }
       var S = subtreeRate(c);
       if (S <= 0) { continue; }
       var Jn = jain(xs[o] - S, xs[u] + S);
       var dEtx = Math.max(0, (nd.aetx - nd.etx) / 16.0);
       var score = (Jn - jain(xs[o], xs[u])) - CFG.LAMBDA * dEtx;
+      if (CFG.P1) { score -= CFG.MU_J * Math.max(0, hopOf(a) + 1 - nd.hop); }
       if (score >= CFG.MARGIN && (best === null || score > best.score)) {
         best = {node: c, alt: a, S: S, Jn: Jn, score: score};
       }
@@ -149,15 +194,16 @@ function decide(J) {
   }
   for (var j = 0; j < chosen.length; j++) {
     var b = chosen[j], sub = subtreeList(b.node);
-    enqueue(o, "PIN " + b.node + " " + b.alt + " " + CFG.HOLD);
     pins[b.node] = {tgt: b.alt, sent: T, orig: nodes[b.node].par, t0: T, D0: sumDr(),
                     ev: (CFG.POLICY === "bn" && CFG.DNH) ? true : false};
+    sendPin(o, b.node, b.alt, CFG.HOLD);
     for (var s2 = 0; s2 < sub.length; s2++) { holdUntil[sub[s2]] = T + CFG.COOLDOWN; }
     moves++;
     logLine(0, "DEC node=" + b.node + " from=" + o + " to=" + u + " via=" + b.alt + " S=" + f3(b.S) +
                " J=" + f3(J) + " Jn=" + f3(b.Jn) + " score=" + f3(b.score));
   }
   if (chosen.length > 0) { lockUntil = T + CFG.SETTLE; }
+  return chosen.length;
 }
 
 /* Darbogaz-duyarli politika (POLICY=bn): sicak dugum = kuyruk kaybi hizi > DR_TH veya ort. kuyruk > Q_TH */
@@ -187,6 +233,7 @@ function decideBn(hot) {
       for (var oi = 0; oi < 2; oi++) {
         var a = opts[oi].a;
         if (!a || a == nd.par || inSubtree(a, c) || inSubtree(a, h) || pathHot(a) || !dagOf(a)) { continue; }
+        if (!linkOk(opts[oi].e) || !targetOk(a)) { continue; }
         if (CFG.DNH && bl[a] && T < bl[a]) { continue; }
         var conflict = false;
         for (var i = 0; i < chosen.length; i++) {
@@ -207,14 +254,67 @@ function decideBn(hot) {
   }
   for (var j = 0; j < chosen.length; j++) {
     var b = chosen[j], sub = subtreeList(b.node);
-    enqueue(b.from, "PIN " + b.node + " " + b.alt + " " + CFG.HOLD);
     pins[b.node] = {tgt: b.alt, sent: T, orig: nodes[b.node].par, t0: T, D0: sumDr(), ev: CFG.DNH ? true : false};
+    sendPin(b.from, b.node, b.alt, CFG.HOLD);
     for (var s2 = 0; s2 < sub.length; s2++) { holdUntil[sub[s2]] = T + CFG.COOLDOWN; }
     moves++;
     logLine(0, "DEC node=" + b.node + " from=" + b.from + " to=" + b.to + " via=" + b.alt + " S=" + f3(b.S) +
                " kind=" + b.kind + " hot=" + b.hot + " dh=" + b.dh + " score=" + f3(b.score) + " policy=bn");
   }
   if (chosen.length > 0) { lockUntil = T + CFG.SETTLE; }
+  return chosen.length;
+}
+
+/* P8 energy policy: minimise the predicted current of the bottleneck client.
+   Load proxy of a client n (units: one unicast transmission per second):
+   E(n) = P8_I0 + F(n) + P8_WRX * (F(n) - rate(n)), F(n) = subtreeRate(n) (packets it sends per s).
+   P8_I0 = idle listening at the model's default check rate, P8_WRX = receive/transmit cost ratio
+   (both from docs/ENERGY_MODEL.md, not tuned). A move of c to a takes S = F(c) off every ancestor of c
+   and puts it on a and its ancestors. The best move must cut max E by at least P8_MIN (relative). */
+function loadMap() {
+  var L = {};
+  for (var k in nodes) { if (T - nodes[k].last < CFG.STALE) { L[k] = subtreeRate(parseInt(k, 10)); } }
+  return L;
+}
+function eOf(n, F) { var r = nodes[n] ? nodes[n].rate : 0; return CFG.P8_I0 + F + CFG.P8_WRX * Math.max(0, F - r); }
+function maxE(L) { var m = 0; for (var k in L) { var e = eOf(k, L[k]); if (e > m) { m = e; } } return m; }
+function ancestors(a) {
+  var res = [], g = 20;
+  while (a && a != 1 && a != 2 && g-- > 0) { res.push(a); a = nodes[a] ? nodes[a].par : 0; }
+  return res;
+}
+function decideEnergy() {
+  var L = loadMap(), E0 = maxE(L), best = null;
+  if (E0 <= 0) { return 0; }
+  for (var key in nodes) {
+    var c = parseInt(key, 10), nd = nodes[key];
+    if (T - nd.last > CFG.STALE || (holdUntil[c] && T < holdUntil[c])) { continue; }
+    var S = L[key] || 0;
+    if (S <= 0) { continue; }
+    var opts = [{a: nd.salt, e: nd.setx, kind: "same"}, {a: nd.alt, e: nd.aetx, kind: "oth"}];
+    for (var oi = 0; oi < 2; oi++) {
+      var a = opts[oi].a;
+      if (!a || a == nd.par || inSubtree(a, c) || !dagOf(a)) { continue; }
+      if (!linkOk(opts[oi].e) || !targetOk(a)) { continue; }
+      var L2 = {}, oldA = ancestors(nd.par), newA = ancestors(a);
+      for (var k2 in L) { L2[k2] = L[k2]; }
+      for (var i = 0; i < oldA.length; i++) { if (L2[oldA[i]] !== undefined) { L2[oldA[i]] -= S; } }
+      for (var i2 = 0; i2 < newA.length; i2++) { if (L2[newA[i2]] !== undefined) { L2[newA[i2]] += S; } }
+      var g = (E0 - maxE(L2)) / E0;
+      if (g >= CFG.P8_MIN && (best === null || g > best.g)) {
+        best = {node: c, alt: a, S: S, g: g, kind: opts[oi].kind, from: nd.dag, to: dagOf(a)};
+      }
+    }
+  }
+  if (best === null) { return 0; }
+  var sub = subtreeList(best.node);
+  pins[best.node] = {tgt: best.alt, sent: T, orig: nodes[best.node].par, t0: T, D0: sumDr(), ev: false};
+  sendPin(best.from, best.node, best.alt, CFG.HOLD);
+  for (var s2 = 0; s2 < sub.length; s2++) { holdUntil[sub[s2]] = T + CFG.COOLDOWN; }
+  moves++; lockUntil = T + CFG.SETTLE;
+  logLine(0, "DEC node=" + best.node + " from=" + best.from + " to=" + best.to + " via=" + best.alt + " S=" + f3(best.S) +
+             " kind=" + best.kind + " E0=" + f3(E0) + " gain=" + f3(best.g) + " policy=energy");
+  return 1;
 }
 
 /* "Zarar verme" (DNH): hedef isinirsa veya toplam kuyruk kaybi artarsa geri al, hedefi kara listeye al;
@@ -228,7 +328,7 @@ function revert(c, reason, nocount) {
   var p = pins[c], nd = nodes[c];
   delete pins[c];
   if (!p) { return; }
-  if (nd && nd.dag && p.orig && p.orig != p.tgt) { enqueue(nd.dag, "PIN " + c + " " + p.orig + " " + CFG.REVERT_HOLD); }
+  if (nd && nd.dag && p.orig && p.orig != p.tgt) { sendPin(nd.dag, c, p.orig, CFG.REVERT_HOLD); }
   bl[p.tgt] = T + CFG.BL_TIME;
   holdUntil[c] = T + CFG.COOLDOWN;
   if (!nocount) { nfail++; }
@@ -264,8 +364,18 @@ function renewPins() {
   for (var k in pins) {
     var c = parseInt(k, 10), nd = nodes[c];
     if (T - pins[k].sent < CFG.EPOCH - 1 || !nd || !nd.dag || T - nd.last > CFG.STALE) { continue; }
-    enqueue(nd.dag, "PIN " + c + " " + pins[k].tgt + " " + CFG.HOLD);
+    /* P3: renew only a pin that holds (node reports the pinned parent) and whose target path is not hot;
+       P6: never renew towards a silent root */
+    var why = "";
+    if (CFG.P3 && nd.par != pins[k].tgt) { why = "notheld"; }
+    else if (CFG.P3 && pathHot(pins[k].tgt)) { why = "hotpath"; }
+    else if (CFG.P6 && !rootOk(dagOf(pins[k].tgt))) { why = "deadroot"; }
+    if (why) {
+      logLine(0, "UNPIN node=" + c + " via=" + pins[k].tgt + " reason=" + why);
+      delete pins[k]; holdUntil[c] = T + CFG.COOLDOWN; continue;
+    }
     pins[k].sent = T;
+    sendPin(nd.dag, c, pins[k].tgt, CFG.HOLD);
   }
 }
 
@@ -293,6 +403,7 @@ function epoch() {
   var J = jain(x[1], x[2]);
   logLine(0, "CTL x1=" + f3(x[1]) + " x2=" + f3(x[2]) + " J=" + f3(J) + " moves=" + moves + " failed=" + (failed ? 1 : 0));
   var healthy = (T - rootAlive[1] < 25) && (T - rootAlive[2] < 25);
+  if (CFG.P6) { healthy = healthy && rootOk(1) && rootOk(2); }
   var hot = (CFG.POLICY === "bn") ? hotList() : [];
   for (var hh = 0; hh < hot.length; hh++) {
     logLine(0, "HOT node=" + hot[hh] + " dr=" + f3(nodes[hot[hh]].dr) + " q=" + f3(nodes[hot[hh]].qavg));
@@ -306,9 +417,15 @@ function epoch() {
     }
   }
   var ready = CFG.SDN && healthy && !failed && T >= CFG.WARMUP && T >= lockUntil;
-  if (ready && hot.length > 0) { if (!bnStop) { decideBn(hot); } }
+  if (CFG.POLICY === "energy") { if (ready) { decideEnergy(); } }
+  else if (ready && hot.length > 0 && !CFG.P5) { if (!bnStop) { decideBn(hot); } }
+  else if (ready && hot.length > 0 && CFG.P5) {
+    /* P5 soft gate: hot spots do not switch root balancing off; it runs when DNH found no move */
+    var mv = bnStop ? 0 : decideBn(hot);
+    if (!mv && !bnStop && J < CFG.J_TH) { decide(J); }
+  }
   else if (ready && J < CFG.J_TH && (CFG.POLICY !== "bn" ||
-           (!bnStop && calmSince >= 0 && T - calmSince >= CFG.JAIN_CALM))) { decide(J); }
+           (!bnStop && (CFG.P5 || (calmSince >= 0 && T - calmSince >= CFG.JAIN_CALM))))) { decide(J); }
   if (CFG.SDN && healthy && !failed) { renewPins(); }
 }
 
@@ -330,10 +447,13 @@ function retryFlip() {
   }
 }
 function killRoot() {
-  killDone = true; killT = T;
   var mt = sim.getMoteWithID(KR);
+  /* SAFE_KILL: Cooja leaves a ghost transmission when a radio is removed while transmitting
+     (AbstractRadioMedium.unregisterRadioInterface), so wait until the root's radio is idle */
+  if (CFG.SAFE_KILL && mt && mt.getInterfaces().getRadio().isTransmitting()) { return; }
+  killDone = true; killT = T;
   if (mt) { sim.removeMote(mt); }
-  logLine(0, "EVENT kill root=" + KR);
+  logLine(0, "EVENT kill root=" + KR + (CFG.SAFE_KILL ? " wait=" + f3(T - CFG.KILL_AT) : ""));
 }
 function onFail() {
   failed = true; failT = T;
@@ -343,7 +463,7 @@ function onFail() {
   for (var k in nodes) {
     var nd = nodes[k], a = nd.alt;
     if (nd.dag === KR && a !== 0 && (a === SR || (nodes[a] && nodes[a].dag === SR))) {
-      enqueue(SR, "PIN " + k + " " + a + " " + CFG.HOLD);
+      sendPin(SR, k, a, CFG.HOLD);
     }
   }
 }
@@ -361,6 +481,7 @@ function tick() {
   }
   if (ctrlDead) { return; }
   if (killDone && !failed && T - rootAlive[KR] > CFG.FAIL_DETECT) { onFail(); }
+  if (CFG.P4) { checkAcks(); }
   if (T >= nextEpoch) { epoch(); nextEpoch += CFG.EPOCH; }
   pump();
 }

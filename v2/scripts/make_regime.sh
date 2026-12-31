@@ -8,6 +8,7 @@
 #   ECHO=0           disable the 4-byte echo of the root
 #   FLIP_AT=300 FLIP_EVERY=150   toggle the load profile locally in the clients
 #   BIG=1            networks of up to 61 clients; odd node IDs are the heavy group
+#   SRC=dir DEST=dir source and output directories (defaults v2/src, v2/src_xK[SUFFIX])
 set -eu
 K=${1:?"K required (integer >= 1)"}
 V2=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -15,7 +16,7 @@ SUFFIX=${SUFFIX:-}
 if [ -n "${ECHO:-}${FLIP_AT:-}${FLIP_EVERY:-}${BIG:-}" ] && [ -z "$SUFFIX" ]; then
   echo "SUFFIX is required with ECHO/FLIP_AT/FLIP_EVERY/BIG" >&2; exit 1
 fi
-S=$V2/src; D=$V2/src_x$K$SUFFIX
+S=${SRC:-$V2/src}; D=${DEST:-$V2/src_x$K$SUFFIX}   # SRC/DEST: Phase 2 uses v2/src2 -> v2/fw2/xK...
 mkdir -p "$D"
 cp "$S"/*.c "$S"/*.h "$S"/Makefile "$D"/
 C=$D/project-conf.h

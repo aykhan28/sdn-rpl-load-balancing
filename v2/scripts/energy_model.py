@@ -33,7 +33,9 @@ BYTE_T = 32e-6          # 250 kbit/s
 PHY_EXTRA = 8           # bytes not in the MAC byte counter: SHR+PHR (6) + FCS (2)
 ACK_T = 11 * BYTE_T     # 802.15.4 ACK frame incl. preamble
 CLS = ("data", "echo", "rpl", "cmd", "other")
-WIN = {"sa": "all", "sx": "all", "sb": "all", "sc": "all", "se": "fail", "sf": "late", "sd": "flips"}
+WIN = {"sa": "all", "sx": "all", "sb": "all", "sc": "all", "se": "fail", "sf": "late", "sd": "flips",
+       # Phase 2
+       "ea": "all", "eb": "all", "ec": "all", "ex": "all", "ab": "all", "ee": "fail", "ef": "late", "ed": "flips"}
 
 STAT = re.compile(r"^(\d+):(\d+)\.(\d+)\tID:(\d+)\t(R?STAT) .*? t=(\d+) (?:.*? srx=(\d+) )?.*? mf=([\d,]+) mb=([\d,]+)")
 TEL = re.compile(r"^(\d+):(\d+)\.(\d+)\tID:\d+\tTEL .*?src=(\d+) .*?par=(\d+)")

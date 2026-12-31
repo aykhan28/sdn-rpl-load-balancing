@@ -131,7 +131,16 @@ udp_rx_callback(struct simple_udp_connection *c,
     ack[2] = data[1];
     ack[3] = (uint8_t)(res + 128);
     ack[4] = data[4];
-    simple_udp_sendto(&udp_conn, ack, SDN_CMD_LEN, sender_addr);
+    {
+      /* The ACK goes to the root of the DODAG the node is in now: after a move to the other DODAG
+       * the old root is no longer reachable in non-storing mode. */
+      uip_ipaddr_t r;
+      if(NETSTACK_ROUTING.node_is_reachable() && NETSTACK_ROUTING.get_root_ipaddr(&r)) {
+        simple_udp_sendto(&udp_conn, ack, SDN_CMD_LEN, &r);
+      } else {
+        simple_udp_sendto(&udp_conn, ack, SDN_CMD_LEN, sender_addr);
+      }
+    }
     return;
   }
   if(datalen == SDN_CMD_LEN && data[0] == SDN_CMD_PIN) {

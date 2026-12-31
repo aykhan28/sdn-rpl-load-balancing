@@ -1,0 +1,124 @@
+diff --git a/os/net/mac/tsch/tsch-queue.c b/os/net/mac/tsch/tsch-queue.c
+index a979e53f8..a768db7fa 100644
+--- a/os/net/mac/tsch/tsch-queue.c
++++ b/os/net/mac/tsch/tsch-queue.c
+@@ -257,6 +257,7 @@ tsch_queue_add_packet(const linkaddr_t *addr, uint8_t max_transmissions,
+             p->ret = MAC_TX_DEFERRED;
+             p->transmissions = 0;
+             p->max_transmissions = max_transmissions;
++            p->sdn_class = 4; /* SDN measurement: 'other' unless send_packet() classifies it */
+             /* Add to ringbuf (actual add committed through atomic operation) */
+             n->tx_array[put_index] = p;
+             ringbufindex_put(&n->tx_ringbuf);
+diff --git a/os/net/mac/tsch/tsch-slot-operation.c b/os/net/mac/tsch/tsch-slot-operation.c
+index 507c102b1..77cb61680 100644
+--- a/os/net/mac/tsch/tsch-slot-operation.c
++++ b/os/net/mac/tsch/tsch-slot-operation.c
+@@ -615,6 +615,11 @@ PT_THREAD(tsch_tx_slot(struct pt *pt, struct rtimer *t))
+           /* send packet already in radio tx buffer */
+           mac_tx_status = NETSTACK_RADIO.transmit(packet_len);
+           tx_count++;
++          {
++            extern uint32_t sdn_mac_txframes[], sdn_mac_txbytes[];
++            sdn_mac_txframes[current_packet->sdn_class]++;
++            sdn_mac_txbytes[current_packet->sdn_class] += packet_len;
++          }
+           /* Save tx timestamp */
+           tx_start_time = current_slot_start + tsch_timing[tsch_ts_tx_offset];
+           /* calculate TX duration based on sent packet len */
+diff --git a/os/net/mac/tsch/tsch-types.h b/os/net/mac/tsch/tsch-types.h
+index 2a49ccd74..200bd0567 100644
+--- a/os/net/mac/tsch/tsch-types.h
++++ b/os/net/mac/tsch/tsch-types.h
+@@ -103,6 +103,7 @@ struct tsch_packet {
+   uint8_t ret; /* status -- MAC return code */
+   uint8_t header_len; /* length of header and header IEs (needed for link-layer security) */
+   uint8_t tsch_sync_ie_offset; /* Offset within the frame used for quick update of EB ASN and join priority */
++  uint8_t sdn_class; /* SDN measurement: traffic class, see tsch.c */
+ };
+ 
+ /** \brief TSCH neighbor information */
+diff --git a/os/net/mac/tsch/tsch.c b/os/net/mac/tsch/tsch.c
+index 0e6168c2f..aa3aa6497 100644
+--- a/os/net/mac/tsch/tsch.c
++++ b/os/net/mac/tsch/tsch.c
+@@ -72,6 +72,49 @@
+ #define LOG_MODULE "TSCH"
+ #define LOG_LEVEL LOG_LEVEL_MAC
+ 
++/* SDN measurement (same meaning as in the csma-output.c patch). Counters are only read by the
++ * application for logging and never influence the MAC. Classes: 0 data (node->root), 1 echo,
++ * 2 RPL control, 3 SDN command, 4 other (EBs included). With TSCH, mc counts packets dropped
++ * because the node was not associated (TSCH has no busy-channel give-up with CCA off). */
++#include "net/ipv6/uip.h"
++#include "net/ipv6/uipbuf.h"
++#include "net/ipv6/uip-icmp6.h"
++#define SDN_NCLASS 5
++#define SDN_PORT_SERVER 5678
++#define SDN_PORT_CLIENT 8765
++uint16_t sdn_csma_drops = 0;          /* name kept for the firmware: packets rejected at enqueue */
++uint32_t sdn_mac_qfull[SDN_NCLASS];
++uint32_t sdn_mac_noack[SDN_NCLASS];
++uint32_t sdn_mac_coll[SDN_NCLASS];
++uint32_t sdn_mac_txframes[SDN_NCLASS];
++uint32_t sdn_mac_txbytes[SDN_NCLASS];
++static uint8_t
++sdn_classify(void)
++{
++  uint8_t proto = 0;
++  uint8_t *h;
++  if(uip_len < UIP_IPH_LEN) {
++    return 4;
++  }
++  h = uipbuf_get_last_header(uip_buf, uip_len, &proto);
++  if(h == NULL) {
++    return 4;
++  }
++  if(proto == UIP_PROTO_ICMP6) {
++    return ((struct uip_icmp_hdr *)h)->type == ICMP6_RPL ? 2 : 4;
++  }
++  if(proto == UIP_PROTO_UDP) {
++    struct uip_udp_hdr *u = (struct uip_udp_hdr *)h;
++    if(u->destport == UIP_HTONS(SDN_PORT_SERVER)) {
++      return 0;
++    }
++    if(u->destport == UIP_HTONS(SDN_PORT_CLIENT)) {
++      return uip_ntohs(u->udplen) == UIP_UDPH_LEN + 5 ? 3 : 1;
++    }
++  }
++  return 4;
++}
++
+ /* The address of the last node we received an EB from (other than our time source).
+  * Used for recovery */
+ static linkaddr_t last_eb_nbr_addr;
+@@ -557,6 +600,9 @@ tsch_tx_process_pending(void)
+     LOG_INFO_LLADDR(packetbuf_addr(PACKETBUF_ADDR_RECEIVER));
+     LOG_INFO_(", seqno %u, status %d, tx %d\n",
+       packetbuf_attr(PACKETBUF_ATTR_MAC_SEQNO), p->ret, p->transmissions);
++    if(p->ret == MAC_TX_NOACK) {
++      sdn_mac_noack[p->sdn_class]++;
++    }
+     /* Call packet_sent callback */
+     mac_call_sent_callback(p->sent, p->ptr, p->ret, p->transmissions);
+     /* Free packet queuebuf */
+@@ -1122,6 +1168,7 @@ send_packet(mac_callback_t sent, void *ptr)
+       LOG_WARN("! not associated, drop outgoing packet\n");
+     }
+     ret = MAC_TX_ERR;
++    sdn_mac_coll[sdn_classify()]++;
+     mac_call_sent_callback(sent, ptr, ret, 1);
+     return;
+   }
+@@ -1169,8 +1216,11 @@ send_packet(mac_callback_t sent, void *ptr)
+           TSCH_QUEUE_NUM_PER_NEIGHBOR, tsch_queue_global_packet_count(),
+           QUEUEBUF_NUM);
+       ret = MAC_TX_QUEUE_FULL;
++      sdn_csma_drops++;
++      sdn_mac_qfull[sdn_classify()]++;
+     } else {
+       p->header_len = hdr_len;
++      p->sdn_class = sdn_classify();
+       LOG_INFO("send packet to ");
+       LOG_INFO_LLADDR(addr);
+       LOG_INFO_(" with seqno %u, queue %u/%u %u/%u, len %u %u\n",

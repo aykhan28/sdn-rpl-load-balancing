@@ -180,7 +180,7 @@ def model(stat, par, act, nb, t0, t1, P):
 
 
 def run_one(args):
-    log, sims = args
+    log, sims, force = (args + (None,))[:3]
     name = os.path.basename(log)[:-4]
     csc = f"{sims}/{name}.csc"
     if not os.path.exists(csc):
@@ -189,6 +189,8 @@ def run_one(args):
     stat, par, act, ev = parse(log)
     tend = max((r[-1][0] for r in stat.values() if r), default=0)
     w, t0, t1 = window(name, ev, tend)
+    if force == "late":                                  # Phase 2: E-F reference (base of E-A) over 450-890 s
+        w, t0, t1 = "late", 450.0, 890.0
     roots = {1, 2}
     if w == "fail":
         roots = {1, 2}                                   # the dead root has no STAT after the kill anyway
@@ -209,7 +211,7 @@ def run_one(args):
         jainE = sum(cur) ** 2 / (len(cur) * sum(c * c for c in cur))
         e_tot = sum(cur) * 3.0 * T / 1000.0              # J over the window (3 V)
         hop1 = [cl[n]["i"] for n in cl if any(r in nb.get(n, []) for r in roots)]
-        rows.append(dict(run=name, scenario=re.sub(r"_s\d+$", "", name), seed=int(re.search(r"_s(\d+)$", name).group(1)),
+        rows.append(dict(run=name, scenario=re.sub(r"_s\d+$", "", name) + (f"@{force}" if force else ""), seed=int(re.search(r"_s(\d+)$", name).group(1)),
                          window=w, t0=round(t0, 1), t1=round(t1, 1), params=sname,
                          i_max=imax, node_max=imax_n, life_days=P["battery_mah"] / imax / 24.0,
                          i_mean=sum(cur) / len(cur), jain_E=jainE, e_total_J=e_tot, got=got,
@@ -225,11 +227,12 @@ def main():
     ap.add_argument("cmd", choices=["runs"])
     ap.add_argument("--logs", required=True); ap.add_argument("--sims", required=True); ap.add_argument("--out", required=True)
     ap.add_argument("--jobs", type=int, default=4); ap.add_argument("--match", default="")
+    ap.add_argument("--force-window", default=None, choices=[None, "late"], help="window for every run; scenario gets @late")
     a = ap.parse_args()
     logs = sorted(l for l in glob.glob(a.logs + "/*.log") if re.search(a.match, os.path.basename(l)))
     rows = []
     with ProcessPoolExecutor(a.jobs) as ex:
-        for i, r in enumerate(ex.map(run_one, [(l, a.sims) for l in logs], chunksize=4)):
+        for i, r in enumerate(ex.map(run_one, [(l, a.sims, a.force_window) for l in logs], chunksize=4)):
             rows += r
             if (i + 1) % 100 == 0:
                 print(f"{i + 1}/{len(logs)}", flush=True)

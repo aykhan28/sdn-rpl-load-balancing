@@ -50,12 +50,12 @@ def load(path, params):
 
 
 def load_pdr(root):
-    P = defaultdict(dict)
-    for g, w in WIN.items():
+    P = defaultdict(dict)                      # (scenario, window) -> seed -> PDR
+    for g in WIN:
         for f in glob.glob(f"{root}/{g}/per_seed.csv"):
             for r in csv.DictReader(open(f)):
-                if r["window"] == w and r["PDR"]:
-                    P[r["scenario"]][int(r["seed"])] = float(r["PDR"])
+                if r["PDR"]:
+                    P[(r["scenario"], r["window"])][int(r["seed"])] = float(r["PDR"])
     return P
 
 
@@ -65,7 +65,7 @@ def pairs(g, arm):
         if c["group"] != g or arm not in c["arms"]:
             continue
         if g == "EF":
-            ref = f"ea_i100_x{c['K']}_base"
+            ref = f"ea_i100_x{c['K']}_base@late"          # same runs as E-A base, energy over 450-890 s
         elif g == "AB":
             ref = c["name"][3:] + "_base"
         else:
@@ -74,13 +74,9 @@ def pairs(g, arm):
     return out
 
 
-def compare(D, P, g, arm, ref_arm="base"):
+def compare(D, P, g, arm):
     rows = []
     for cell, bref, asc in pairs(g, arm):
-        if ref_arm != "base":
-            bref = bref[: -len("_base")] + "_" + ref_arm
-            if g == "AB":
-                bref = bref  # fixed of the main cell
         b, a = D.get(bref, {}), D.get(asc, {})
         seeds = sorted(set(b) & set(a))
         if len(seeds) < 5:
@@ -88,7 +84,7 @@ def compare(D, P, g, arm, ref_arm="base"):
         r = [math.log(float(a[s]["life_days"]) / float(b[s]["life_days"])) for s in seeds]
         p2, _ = wilcoxon_exact(r)
         pt = max(w_onesided([x + DELTA for x in r], True), w_onesided([x - DELTA for x in r], False))
-        pb, pa = P.get(bref, {}), P.get(asc, {})
+        pb, pa = P.get((bref.split("@")[0], WIN[g]), {}), P.get((asc, WIN[g]), {})
         dp = [pa[s] - pb[s] for s in seeds if s in pa and s in pb]
         lo = boot_ci(dp)[0] if len(dp) >= 5 else None
         nsat = sum(int(b[s]["sat"]) for s in seeds)

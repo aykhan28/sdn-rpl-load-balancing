@@ -10,19 +10,18 @@ without PDR loss.
 
 ```
 .
-├── v2/                         # Final implementation (the one in the report)
+├── v2/                         # Current implementation (Assignment 1 + Phase 1/2 extensions)
 │   ├── contiki-classic-sdn.patch   # Contiki-NG c02eedae kernel patch (rpl-classic + csma)
 │   ├── src/                        # Firmware (udp-client.c, udp-server.c, headers, Makefile)
-│   ├── src_x<K>/                   # Traffic-scaled firmware variants (congested regime)
-│   ├── sims/                       # Cooja .csc templates and generated scenarios
-│   ├── scripts/                    # Controller generator, batch runner, analysis
-│   ├── results/legacy-2026-12/     # Assignment 1 results: summary tables (CSV/MD), figures (PNG)
-│   ├── results/analysis*/          # Output of new analysis runs
+│   ├── src2/                       # Phase 2 firmware (receive counters, in-band PIN ACK)
+│   ├── sims/                       # Cooja .csc templates and topologies (runs are generated)
+│   ├── scripts/                    # Controller generator, batch runners, analysis
+│   ├── results/                    # Phase 1/2 tables and reports; legacy-2026-12/ = Assignment 1
 │   └── README.md                   # Build and run instructions
-├── src/, sims/, scripts/       # First prototype (v1), kept for reference
-├── contiki-sdn.patch           # v1 kernel patch
-├── rapor.tex                   # Report source (Turkish)
-└── scripts/package_submission.py   # Builds the submission archive
+├── docs/                       # Phase 1/2 experiment plans, energy model, log checks
+└── archive/                    # Old files kept for reference, not used by any script
+    ├── odev1-v1/               # First prototype (src, sims, scripts), v1 patch, report source
+    └── v2/                     # TSCH port notes, old patch generator, Phase 1 pilot scenarios
 ```
 
 Contiki-NG itself is not vendored: only the patch is tracked. Simulation logs
@@ -55,9 +54,5 @@ See [`v2/README.md`](v2/README.md) for the full build, scenario and analysis ste
 
 ## Submission archive
 
-```bash
-python3 scripts/package_submission.py --pdf path/to/report.pdf
-```
-
-Produces `aykhan_shirinzade_odev1.zip` (report PDF, patch, firmware, controller,
-scenarios, analysis scripts, README). The archive is git-ignored.
+The Assignment 1 packaging script and report source are kept in
+`archive/odev1-v1/` (`scripts/package_submission.py`, `rapor.tex`).

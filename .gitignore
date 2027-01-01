@@ -43,3 +43,11 @@ bare_conf.tex
 
 # --- Generated scenarios of the full matrix (recreate: phase1_matrix.py write) ---
 v2/sims/phase1/
+
+# Generated firmware variants (scripts/make_regime.sh)
+v2/src_x*/
+# Generated scenarios (run_all.sh, regenerate_csc.py, phase matrices)
+v2/sims/*.csc
+!v2/sims/tr_tpl*.csc
+v2/sims/*/
+!v2/sims/topo/
